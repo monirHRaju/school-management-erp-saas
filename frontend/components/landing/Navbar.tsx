@@ -12,6 +12,7 @@ const NAV_LINKS = [
   { label: 'সেবার বিস্তার', href: '#coverage' },
   { label: 'রিপোর্টসমূহ', href: '#reports' },
   { label: 'মতামত', href: '#testimonials' },
+  { label: 'সহায়তা', href: '/help' },
   { label: 'ব্লগ', href: '/blog' },
   { label: 'যোগাযোগ', href: '#contact' },
 ];

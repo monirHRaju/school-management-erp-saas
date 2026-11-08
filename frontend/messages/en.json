@@ -39,7 +39,8 @@
     "academic": "Academic",
     "loading": "Loading...",
     "reports": "Report",
-    "studentReport": "Student Report"
+    "studentReport": "Student Report",
+    "help": "Help & Guide"
   },
   "header": {
     "openMenu": "Open menu",

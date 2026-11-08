@@ -14,6 +14,7 @@ const QUICK_LINKS = [
   { label: 'কাদের জন্য', href: '#features' },
   { label: 'কেন আমার স্কুল', href: '#why' },
   { label: 'রিপোর্টসমূহ', href: '#reports' },
+  { label: 'সহায়তা ও গাইড', href: '/help' },
   { label: 'ব্লগ', href: '/blog' },
   { label: 'ডেমো দেখুন', href: '/try-demo' },
 ];

@@ -201,6 +201,13 @@ const navItems: NavItem[] = [
       { href: '/dashboard/settings/academic', labelKey: 'academic', icon: BookMarked },
     ],
   },
+  {
+    key: 'help',
+    labelKey: 'help',
+    icon: BookOpen,
+    href: '/help',
+    roles: ['admin', 'staff', 'accountant', 'teacher'],
+  },
 ];
 
 const STORAGE_KEY = 'sidebar-collapsed';
