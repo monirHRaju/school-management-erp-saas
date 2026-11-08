@@ -1,0 +1,532 @@
+<!DOCTYPE html>
+<html lang="bn">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>আমার অ্যাপ (Amaar App) — স্কুল ম্যানেজমেন্ট সফটওয়্যার হ্যান্ডবিল</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Hind+Siliguri:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <style>
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+    body {
+      font-family: 'Hind Siliguri', system-ui, -apple-system, sans-serif;
+      background-color: #f1f5f9;
+      color: #0f172a;
+      line-height: 1.45;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    /* Flyer Container - A4 ratio */
+    .flyer-page {
+      width: 210mm;
+      min-height: 297mm;
+      margin: 20px auto;
+      background: #ffffff;
+      box-shadow: 0 10px 25px rgba(0,0,0,0.1);
+      position: relative;
+      overflow: hidden;
+      padding: 14mm 14mm 12mm 14mm;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+    }
+
+    /* Print settings */
+    @media print {
+      body {
+        background: transparent;
+      }
+      .flyer-page {
+        margin: 0;
+        width: 100%;
+        min-height: 100vh;
+        box-shadow: none;
+        padding: 10mm 10mm 8mm 10mm;
+        page-break-after: always;
+      }
+      .no-print {
+        display: none !important;
+      }
+    }
+
+    /* Header styling */
+    .header-banner {
+      background: linear-gradient(135deg, #0d1b2a 0%, #1b3a5c 100%);
+      color: #ffffff;
+      padding: 22px 24px;
+      border-radius: 18px;
+      position: relative;
+      overflow: hidden;
+      border-bottom: 5px solid #e8471d;
+    }
+    .header-banner::after {
+      content: '';
+      position: absolute;
+      top: -30px;
+      right: -30px;
+      width: 140px;
+      height: 140px;
+      background: rgba(232, 71, 29, 0.15);
+      border-radius: 50%;
+    }
+    .brand-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 12px;
+    }
+    .brand-logo {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+    .logo-badge {
+      background: #e8471d;
+      color: #ffffff;
+      width: 48px;
+      height: 48px;
+      border-radius: 14px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 26px;
+      font-weight: 700;
+      box-shadow: 0 4px 10px rgba(232, 71, 29, 0.4);
+    }
+    .logo-text h1 {
+      font-size: 32px;
+      font-weight: 700;
+      letter-spacing: -0.5px;
+      line-height: 1.1;
+    }
+    .logo-text h1 span {
+      color: #e8471d;
+    }
+    .logo-text p {
+      font-size: 13px;
+      color: #94a3b8;
+      letter-spacing: 0.5px;
+    }
+    .tagline-badge {
+      background: rgba(255, 255, 255, 0.1);
+      border: 1px solid rgba(255, 255, 255, 0.2);
+      padding: 6px 14px;
+      border-radius: 30px;
+      font-size: 13px;
+      font-weight: 600;
+      color: #fed7aa;
+    }
+
+    .headline {
+      font-size: 20px;
+      font-weight: 700;
+      color: #ffffff;
+      margin-top: 6px;
+      line-height: 1.35;
+    }
+    .headline span {
+      color: #fb923c;
+    }
+    .subheadline {
+      font-size: 13.5px;
+      color: #cbd5e1;
+      margin-top: 4px;
+    }
+
+    /* Grid of 6 Key Features */
+    .features-section {
+      margin-top: 16px;
+    }
+    .section-title {
+      text-align: center;
+      margin-bottom: 14px;
+    }
+    .section-title h2 {
+      font-size: 20px;
+      font-weight: 700;
+      color: #0d1b2a;
+      display: inline-block;
+      position: relative;
+    }
+    .section-title h2::after {
+      content: '';
+      display: block;
+      width: 50px;
+      height: 3px;
+      background: #e8471d;
+      margin: 4px auto 0;
+      border-radius: 2px;
+    }
+    .section-title p {
+      font-size: 12.5px;
+      color: #64748b;
+    }
+
+    .features-grid {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 12px;
+    }
+    .feature-card {
+      background: #f8fafc;
+      border: 1.5px solid #e2e8f0;
+      border-radius: 14px;
+      padding: 13px 15px;
+      transition: all 0.2s ease;
+      position: relative;
+    }
+    .feature-card:nth-child(1) { border-left: 4px solid #e8471d; }
+    .feature-card:nth-child(2) { border-left: 4px solid #3b82f6; }
+    .feature-card:nth-child(3) { border-left: 4px solid #10b981; }
+    .feature-card:nth-child(4) { border-left: 4px solid #8b5cf6; }
+    .feature-card:nth-child(5) { border-left: 4px solid #f59e0b; }
+    .feature-card:nth-child(6) { border-left: 4px solid #06b6d4; }
+
+    .card-head {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      margin-bottom: 6px;
+    }
+    .card-icon {
+      font-size: 22px;
+      line-height: 1;
+    }
+    .card-head h3 {
+      font-size: 15.5px;
+      font-weight: 700;
+      color: #0f172a;
+    }
+    .feature-card ul {
+      list-style: none;
+      padding-left: 2px;
+    }
+    .feature-card ul li {
+      font-size: 12.5px;
+      color: #334155;
+      margin-bottom: 3px;
+      position: relative;
+      padding-left: 15px;
+    }
+    .feature-card ul li::before {
+      content: '✓';
+      position: absolute;
+      left: 0;
+      color: #e8471d;
+      font-weight: 700;
+      font-size: 11px;
+    }
+
+    /* Benefits Highlight Bar */
+    .benefits-bar {
+      margin-top: 16px;
+      background: #fff7ed;
+      border: 1.5px dashed #fb923c;
+      border-radius: 14px;
+      padding: 12px 18px;
+    }
+    .benefits-bar h4 {
+      font-size: 14px;
+      font-weight: 700;
+      color: #9a3412;
+      margin-bottom: 6px;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .benefits-items {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 8px;
+      text-align: center;
+    }
+    .b-item {
+      background: #ffffff;
+      padding: 8px 6px;
+      border-radius: 8px;
+      border: 1px solid #fed7aa;
+    }
+    .b-item .b-icon {
+      font-size: 16px;
+      margin-bottom: 2px;
+    }
+    .b-item p {
+      font-size: 11.5px;
+      font-weight: 600;
+      color: #7c2d12;
+    }
+
+    /* CTA & Contact Box */
+    .cta-footer {
+      margin-top: 16px;
+      background: #0d1b2a;
+      color: #ffffff;
+      border-radius: 16px;
+      padding: 16px 20px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 15px;
+    }
+    .cta-left h3 {
+      font-size: 18px;
+      font-weight: 700;
+      color: #ffffff;
+    }
+    .cta-left h3 span {
+      color: #fb923c;
+    }
+    .cta-left p {
+      font-size: 12.5px;
+      color: #94a3b8;
+      margin-top: 2px;
+    }
+    .cta-badges {
+      display: flex;
+      gap: 8px;
+      margin-top: 6px;
+    }
+    .cta-pill {
+      background: rgba(255,255,255,0.12);
+      font-size: 11px;
+      font-weight: 600;
+      padding: 3px 8px;
+      border-radius: 20px;
+      color: #e2e8f0;
+    }
+
+    .cta-right {
+      text-align: right;
+      flex-shrink: 0;
+    }
+    .phone-box {
+      background: #e8471d;
+      color: #ffffff;
+      padding: 8px 16px;
+      border-radius: 10px;
+      font-size: 17px;
+      font-weight: 700;
+      letter-spacing: 0.5px;
+      display: inline-block;
+      margin-bottom: 4px;
+      box-shadow: 0 4px 10px rgba(232, 71, 29, 0.4);
+    }
+    .website-link {
+      font-size: 13px;
+      color: #38bdf8;
+      font-weight: 600;
+      display: block;
+    }
+
+    /* Print Button Bar (Screen Only) */
+    .toolbar {
+      max-width: 210mm;
+      margin: 15px auto 0;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      background: #ffffff;
+      padding: 12px 20px;
+      border-radius: 12px;
+      border: 1px solid #cbd5e1;
+    }
+    .print-btn {
+      background: #e8471d;
+      color: #ffffff;
+      border: none;
+      padding: 9px 20px;
+      border-radius: 8px;
+      font-size: 14px;
+      font-weight: 600;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-family: inherit;
+    }
+    .print-btn:hover {
+      background: #cc3d18;
+    }
+  </style>
+</head>
+<body>
+
+  <!-- Top toolbar for browser preview -->
+  <div class="toolbar no-print">
+    <div>
+      <strong style="color: #0d1b2a;">আমার অ্যাপ (Amaar App) — ব্রোশিওর / হ্যান্ডবিল প্রিভিউ</strong>
+      <span style="font-size: 12px; color: #64748b; margin-left: 8px;">(A4 সাইজ রেডি)</span>
+    </div>
+    <div style="display: flex; gap: 10px;">
+      <button class="print-btn" onclick="window.print()">🖨️ প্রিন্ট / PDF সংরক্ষণ করুন</button>
+    </div>
+  </div>
+
+  <!-- A4 Handbill Flyer -->
+  <div class="flyer-page">
+    
+    <!-- Header -->
+    <div class="header-banner">
+      <div class="brand-row">
+        <div class="brand-logo">
+          <div class="logo-badge">🎓</div>
+          <div class="logo-text">
+            <h1>আমার <span>অ্যাপ</span></h1>
+            <p>AMAAR APP — SMART SCHOOL MANAGEMENT ERP</p>
+          </div>
+        </div>
+        <div class="tagline-badge">🌟 ১০০০+ স্কুল ও মাদ্রাসার প্রথম পছন্দ</div>
+      </div>
+      <div class="headline">
+        খাতা-কলমের ঝামেলা শেষ! আপনার শিক্ষাপ্রতিষ্ঠান হোক <span>১০০% ডিজিটাল</span>
+      </div>
+      <div class="subheadline">
+        ভর্তি থেকে শুরু করে ফি কালেকশন, হাজিরা, রেজাল্ট শিট এবং বাল্ক এসএমএস — সবকিছু এবার একটি সহজ সফটওয়্যারে।
+      </div>
+    </div>
+
+    <!-- Core Features Section -->
+    <div class="features-section">
+      <div class="section-title">
+        <h2>আমার অ্যাপের প্রধান ৬টি বিশেষত্ব</h2>
+        <p>প্রধান শিক্ষক ও স্কুল ম্যানেজমেন্ট কমিটির জন্য তৈরি সময় ও খরচ বাঁচানোর সেরা সমাধান</p>
+      </div>
+
+      <div class="features-grid">
+        
+        <!-- Feature 1 -->
+        <div class="feature-card">
+          <div class="card-head">
+            <span class="card-icon">💵</span>
+            <h3>ডিজিটাল ফি ও বকেয়া আদায়</h3>
+          </div>
+          <ul>
+            <li>১ ক্লিকে পুরো ক্লাসের মাসিক ফি জেনারেট</li>
+            <li>তাৎক্ষণিক ৩ কপির মানিসিপ্ট (ক্যাশ রসিদ) প্রিন্ট</li>
+            <li>শ্রেণিভিত্তিক বকেয়ার তালিকা ও রিমাইন্ডার SMS</li>
+            <li>বিকাশ/নগদ ও ক্যাশ পেমেন্ট ট্র্যাকিং</li>
+          </ul>
+        </div>
+
+        <!-- Feature 2 -->
+        <div class="feature-card">
+          <div class="card-head">
+            <span class="card-icon">📱</span>
+            <h3>উপস্থিতি ও অভিভাবক অটো SMS</h3>
+          </div>
+          <ul>
+            <li>মোবাইল দিয়ে মাত্র ২ মিনিটে সম্পূর্ণ ক্লাসের হাজিরা</li>
+            <li>অনুপস্থিত হলেই সাথে সাথে অভিভাবকের ফোনে অটো SMS</li>
+            <li>মাসিক উপস্থিতি রেজিস্টার ও পার্সেন্টেজ রিপোর্ট</li>
+            <li>শিক্ষক ও কর্মচারীদের দৈনিক উপস্থিতি হিসাব</li>
+          </ul>
+        </div>
+
+        <!-- Feature 3 -->
+        <div class="feature-card">
+          <div class="card-head">
+            <span class="card-icon">🏆</span>
+            <h3>স্বয়ংক্রিয় ফলাফল ও মার্কশিট</h3>
+          </div>
+          <ul>
+            <li>বোর্ড স্ট্যান্ডার্ড গ্রেডিং স্কেল (A+, A, B ইত্যাদি)</li>
+            <li>১ ক্লিকে মেধা তালিকা (Merit List) ও ট্যাবুলেশন শিট</li>
+            <li>স্কুলের লোগো, স্বাক্ষর ও ছবি সহ প্রোগ্রেস রিপোর্ট প্রিন্ট</li>
+            <li>বিষয়ভিত্তিক নম্বর প্রদান ও বার্ষিক রেজাল্ট সামারি</li>
+          </ul>
+        </div>
+
+        <!-- Feature 4 -->
+        <div class="feature-card">
+          <div class="card-head">
+            <span class="card-icon">🪪</span>
+            <h3>অ্যাডমিট কার্ড ও শিক্ষার্থী তথ্য</h3>
+          </div>
+          <ul>
+            <li>রোল, ছবি ও পরীক্ষার রুটিনসহ কালারফুল প্রবেশপত্র প্রিন্ট</li>
+            <li>নতুন ভর্তি ফরম পূরণ ও ডিজিটাল ডাটাবেজ সংরক্ষণ</li>
+            <li>এক ক্লাস থেকে অন্য ক্লাসে স্বয়ক্রিয় প্রমোশন</li>
+            <li>বারকোড/কিউআর কোডযুক্ত শিক্ষার্থী আইডি কার্ড</li>
+          </ul>
+        </div>
+
+        <!-- Feature 5 -->
+        <div class="feature-card">
+          <div class="card-head">
+            <span class="card-icon">📊</span>
+            <h3>আয়-ব্যয় ও দৈনিক ক্যাশ রিপোর্ট</h3>
+          </div>
+          <ul>
+            <li>প্রতিদিনের ফি জমা ও খরচের নির্ভুল ক্যাশ সামারি</li>
+            <li>শিক্ষক-স্টাফ বেতন ও স্কুলের অন্যান্য খরচের হিসাব</li>
+            <li>মাসিক ও বার্ষিক লাভ-ক্ষতির অডিট রিপোর্ট</li>
+            <li>হিসাবরক্ষক ও কমিটির জন্য স্বচ্ছ ফান্ড ব্যালেন্স</li>
+          </ul>
+        </div>
+
+        <!-- Feature 6 -->
+        <div class="feature-card">
+          <div class="card-head">
+            <span class="card-icon">📢</span>
+            <h3>বাল্ক এসএমএস ও নোটিশ বোর্ড</h3>
+          </div>
+          <ul>
+            <li>জরুরি বন্ধ, অভিভাবক সভা বা পরীক্ষার নোটিশ বাল্ক SMS</li>
+            <li>এক ক্লিকে সকল অভিভাবকের মোবাইল নম্বরে বার্তা পৌঁছায়</li>
+            <li>অনলাইন ডিজিটাল নোটিশ বোর্ডে নোটিশ প্রকাশ</li>
+            <li>সাশ্রয়ী মূল্যে নির্ভরযোগ্য বাল্ক SMS রিচার্জ সুবিধা</li>
+          </ul>
+        </div>
+
+      </div>
+    </div>
+
+    <!-- Why Choose Us -->
+    <div class="benefits-bar">
+      <h4>⚡ কেন আপনার স্কুলের জন্য "আমার অ্যাপ" সেরা?</h4>
+      <div class="benefits-items">
+        <div class="b-item">
+          <div class="b-icon">📲</div>
+          <p>মোবাইল ও পিসিতে সমান সহজ</p>
+        </div>
+        <div class="b-item">
+          <div class="b-icon">☁️</div>
+          <p>১০০% নিরাপদ ক্লাউড ব্যাকআপ</p>
+        </div>
+        <div class="b-item">
+          <div class="b-icon">🤝</div>
+          <p>ফ্রি সেটআপ ও ট্রেইনিং সাপোর্ট</p>
+        </div>
+        <div class="b-item">
+          <div class="b-icon">🏷️</div>
+          <p>অত্যন্ত সাশ্রয়ী মাসিক চার্জ</p>
+        </div>
+      </div>
+    </div>
+
+    <!-- Call to Action Footer -->
+    <div class="cta-footer">
+      <div class="cta-left">
+        <h3>আজই আপনার স্কুলের জন্য <span>ফ্রি ডেমো</span> নিন!</h3>
+        <p>কোনো ইনস্টলেশন ঝামেলা নেই, ৭ দিন ফ্রিতে ব্যবহার করে সন্তুষ্ট হয়ে চুক্তি করুন।</p>
+        <div class="cta-badges">
+          <span class="cta-pill">✓ ২৪/৭ হেল্পলাইন</span>
+          <span class="cta-pill">✓ বাংলা সফটওয়্যার</span>
+          <span class="cta-pill">✓ দ্রুত ডেলিভারি</span>
+        </div>
+      </div>
+      <div class="cta-right">
+        <div class="phone-box">📞 01712-378140</div>
+        <span class="website-link">🌐 www.amaarapp.online</span>
+      </div>
+    </div>
+
+  </div>
+
+</body>
+</html>

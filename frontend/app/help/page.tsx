@@ -539,7 +539,7 @@ export default function HelpPage() {
               <div className="pt-2 border-t border-orange-200/60 dark:border-slate-800 space-y-1">
                 <div className="flex items-center gap-2 font-medium text-slate-800 dark:text-slate-200">
                   <Phone className="w-3.5 h-3.5 text-[#E8471D]" />
-                  <span>01830-410056</span>
+                  <span>01712-378140</span>
                 </div>
                 <div className="flex items-center gap-2 font-medium text-slate-800 dark:text-slate-200">
                   <Mail className="w-3.5 h-3.5 text-[#E8471D]" />
