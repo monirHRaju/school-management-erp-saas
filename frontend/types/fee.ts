@@ -179,10 +179,12 @@ export type ManualIncomeCategory = (typeof MANUAL_INCOME_CATEGORIES)[number];
 export interface CreateManualIncomePayload {
   date: string;
   title: string;
-  category: ManualIncomeCategory;
+  category: ManualIncomeCategory | string;
   amount: number;
   note?: string;
 }
+
+export type UpdateManualIncomePayload = CreateManualIncomePayload;
 
 export interface LedgerRow {
   _id: string;
@@ -194,6 +196,7 @@ export interface LedgerRow {
   amount: number;
   date: string;
   note?: string;
+  student_id?: string;
 }
 
 export interface LedgerResponse {
@@ -204,7 +207,34 @@ export interface LedgerResponse {
 export interface CreateExpensePayload {
   date: string;
   title: string;
-  category: ExpenseCategory;
+  category: ExpenseCategory | string;
   amount: number;
   note?: string;
+}
+
+export type UpdateExpensePayload = CreateExpensePayload;
+
+export interface CategoryTotal {
+  category: string;
+  amount: number;
+}
+
+export interface TransactionsSummary {
+  totalIncome: number;
+  totalExpense: number;
+  netBalance: number;
+  incomeByCategory: CategoryTotal[];
+  expenseByCategory: CategoryTotal[];
+  previousPeriod: {
+    from: string;
+    to: string;
+    totalIncome: number;
+    totalExpense: number;
+    netBalance: number;
+  } | null;
+}
+
+export interface TransactionsSummaryResponse {
+  success: boolean;
+  data: TransactionsSummary;
 }

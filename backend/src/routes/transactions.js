@@ -40,43 +40,52 @@ const INCOME_CATEGORY_LABELS = {
   other: 'Other',
 };
 
+function parseDateRange(from, to) {
+  const dateFilter = {};
+  let fromDate = null;
+  let endDate = null;
+
+  if (from && typeof from === 'string' && from.trim()) {
+    fromDate = new Date(from.trim());
+    if (isNaN(fromDate.getTime())) {
+      return { error: 'Invalid from date' };
+    }
+    dateFilter.$gte = fromDate;
+  }
+  if (to && typeof to === 'string' && to.trim()) {
+    const toStr = to.trim();
+    endDate = new Date(toStr);
+    if (isNaN(endDate.getTime())) {
+      return { error: 'Invalid to date' };
+    }
+    if (/^\d{4}-\d{2}-\d{2}$/.test(toStr)) {
+      endDate.setUTCHours(23, 59, 59, 999);
+    } else {
+      endDate.setHours(23, 59, 59, 999);
+    }
+    dateFilter.$lte = endDate;
+  }
+
+  return { dateFilter, fromDate, endDate };
+}
+
 // GET /api/transactions — merged income + expense ledger sorted by date asc
 router.get('/', async (req, res) => {
   try {
     const schoolId = new mongoose.Types.ObjectId(req.schoolId);
     const { from, to } = req.query;
 
-    const dateFilter = {};
-    if (from && typeof from === 'string' && from.trim()) {
-      const fromDate = new Date(from.trim());
-      if (isNaN(fromDate.getTime())) {
-        return res.status(400).json({ success: false, error: 'Invalid from date' });
-      }
-      dateFilter.$gte = fromDate;
-    }
-    if (to && typeof to === 'string' && to.trim()) {
-      const toStr = to.trim();
-      const endDate = new Date(toStr);
-      if (isNaN(endDate.getTime())) {
-        return res.status(400).json({ success: false, error: 'Invalid to date' });
-      }
-      if (/^\d{4}-\d{2}-\d{2}$/.test(toStr)) {
-        endDate.setUTCHours(23, 59, 59, 999);
-      } else {
-        endDate.setHours(23, 59, 59, 999);
-      }
-      dateFilter.$lte = endDate;
+    const { dateFilter, error } = parseDateRange(from, to);
+    if (error) {
+      return res.status(400).json({ success: false, error });
     }
 
     const incomeMatch = { school_id: schoolId };
     const expenseMatch = { school_id: schoolId, type: 'expense' };
+    const manualIncomeMatch = { school_id: schoolId, type: 'income' };
     if (Object.keys(dateFilter).length > 0) {
       incomeMatch.date = dateFilter;
       expenseMatch.date = dateFilter;
-    }
-
-    const manualIncomeMatch = { school_id: schoolId, type: 'income' };
-    if (Object.keys(dateFilter).length > 0) {
       manualIncomeMatch.date = dateFilter;
     }
 
@@ -95,6 +104,10 @@ router.get('/', async (req, res) => {
         r.student_id && typeof r.student_id === 'object' && r.student_id.name
           ? r.student_id.name
           : null;
+      const studentId =
+        r.student_id && typeof r.student_id === 'object' && r.student_id._id
+          ? r.student_id._id.toString()
+          : undefined;
       const catLabel = INCOME_CATEGORY_LABELS[r.category] || r.category;
       return {
         _id: r._id.toString(),
@@ -105,6 +118,7 @@ router.get('/', async (req, res) => {
         amount: r.amount,
         date: r.date,
         note: r.note || '',
+        ...(studentId ? { student_id: studentId } : {}),
       };
     });
 
@@ -138,6 +152,123 @@ router.get('/', async (req, res) => {
     );
 
     res.json({ success: true, data: merged });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+// GET /api/transactions/summary — aggregated totals, previous period comparison, and category breakdowns
+router.get('/summary', async (req, res) => {
+  try {
+    const schoolId = new mongoose.Types.ObjectId(req.schoolId);
+    const { from, to } = req.query;
+
+    const { dateFilter, fromDate, endDate, error } = parseDateRange(from, to);
+    if (error) {
+      return res.status(400).json({ success: false, error });
+    }
+
+    const incomeMatch = { school_id: schoolId };
+    const txMatch = { school_id: schoolId };
+    if (Object.keys(dateFilter).length > 0) {
+      incomeMatch.date = dateFilter;
+      txMatch.date = dateFilter;
+    }
+
+    const [feeByCategory, txByTypeAndCategory] = await Promise.all([
+      Income.aggregate([
+        { $match: incomeMatch },
+        { $group: { _id: '$category', amount: { $sum: '$amount' } } },
+      ]),
+      Transaction.aggregate([
+        { $match: txMatch },
+        {
+          $group: {
+            _id: { type: '$type', category: '$category' },
+            amount: { $sum: '$amount' },
+          },
+        },
+      ]),
+    ]);
+
+    const incomeCatMap = new Map();
+    const expenseCatMap = new Map();
+    let totalIncome = 0;
+    let totalExpense = 0;
+
+    for (const item of feeByCategory) {
+      const label = INCOME_CATEGORY_LABELS[item._id] || item._id || 'Other';
+      const amt = item.amount || 0;
+      totalIncome += amt;
+      incomeCatMap.set(label, (incomeCatMap.get(label) || 0) + amt);
+    }
+
+    for (const item of txByTypeAndCategory) {
+      const type = item._id?.type;
+      const label = item._id?.category || 'Other';
+      const amt = item.amount || 0;
+      if (type === 'income') {
+        totalIncome += amt;
+        incomeCatMap.set(label, (incomeCatMap.get(label) || 0) + amt);
+      } else if (type === 'expense') {
+        totalExpense += amt;
+        expenseCatMap.set(label, (expenseCatMap.get(label) || 0) + amt);
+      }
+    }
+
+    const incomeByCategory = Array.from(incomeCatMap.entries())
+      .map(([category, amount]) => ({ category, amount }))
+      .sort((a, b) => b.amount - a.amount);
+
+    const expenseByCategory = Array.from(expenseCatMap.entries())
+      .map(([category, amount]) => ({ category, amount }))
+      .sort((a, b) => b.amount - a.amount);
+
+    let previousPeriod = null;
+    if (fromDate && endDate && endDate.getTime() >= fromDate.getTime()) {
+      const durationMs = endDate.getTime() - fromDate.getTime();
+      const prevEnd = new Date(fromDate.getTime() - 1);
+      const prevStart = new Date(prevEnd.getTime() - durationMs);
+      const prevDateFilter = { $gte: prevStart, $lte: prevEnd };
+
+      const [prevFeeAgg, prevTxAgg] = await Promise.all([
+        Income.aggregate([
+          { $match: { school_id: schoolId, date: prevDateFilter } },
+          { $group: { _id: null, total: { $sum: '$amount' } } },
+        ]),
+        Transaction.aggregate([
+          { $match: { school_id: schoolId, date: prevDateFilter } },
+          { $group: { _id: '$type', total: { $sum: '$amount' } } },
+        ]),
+      ]);
+
+      let prevIncome = prevFeeAgg[0]?.total || 0;
+      let prevExpense = 0;
+      for (const row of prevTxAgg) {
+        if (row._id === 'income') prevIncome += row.total || 0;
+        if (row._id === 'expense') prevExpense += row.total || 0;
+      }
+
+      previousPeriod = {
+        from: prevStart.toISOString(),
+        to: prevEnd.toISOString(),
+        totalIncome: prevIncome,
+        totalExpense: prevExpense,
+        netBalance: prevIncome - prevExpense,
+      };
+    }
+
+    res.json({
+      success: true,
+      data: {
+        totalIncome,
+        totalExpense,
+        netBalance: totalIncome - totalExpense,
+        incomeByCategory,
+        expenseByCategory,
+        previousPeriod,
+      },
+    });
   } catch (err) {
     res.status(500).json({ success: false, error: err.message });
   }
@@ -179,6 +310,71 @@ router.post('/expense', requireFeature('incomeExpenseTracking'), async (req, res
       data: {
         _id: tx._id.toString(),
         type: 'expense',
+        source: 'expense',
+        title: tx.title,
+        category: tx.category,
+        amount: tx.amount,
+        date: tx.date,
+        note: tx.note,
+      },
+    });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+// PUT /api/transactions/expense/:id — update an existing expense
+router.put('/expense/:id', requireFeature('incomeExpenseTracking'), async (req, res) => {
+  try {
+    const schoolId = new mongoose.Types.ObjectId(req.schoolId);
+    const { id } = req.params;
+
+    if (!mongoose.isValidObjectId(id)) {
+      return res.status(400).json({ success: false, error: 'Invalid id' });
+    }
+
+    const { date, title, category, amount, note } = req.body;
+    if (!date || !title || !String(title).trim() || !category || amount == null) {
+      return res.status(400).json({ success: false, error: 'date, title, category, and amount are required' });
+    }
+    if (!category || typeof category !== 'string' || !category.trim()) {
+      return res.status(400).json({ success: false, error: 'category is required' });
+    }
+    const numAmount = Number(amount);
+    if (isNaN(numAmount) || numAmount <= 0) {
+      return res.status(400).json({ success: false, error: 'amount must be a positive number' });
+    }
+    const parsedDate = new Date(date);
+    if (isNaN(parsedDate.getTime())) {
+      return res.status(400).json({ success: false, error: 'Invalid date' });
+    }
+
+    const tx = await Transaction.findOne({
+      _id: new mongoose.Types.ObjectId(id),
+      school_id: schoolId,
+      type: 'expense',
+    });
+
+    if (!tx) {
+      return res.status(404).json({ success: false, error: 'Expense not found' });
+    }
+    if (tx.related_fee_id) {
+      return res.status(400).json({ success: false, error: 'Fee-linked records cannot be edited' });
+    }
+
+    tx.title = String(title).trim();
+    tx.category = String(category).trim();
+    tx.amount = numAmount;
+    tx.date = parsedDate;
+    tx.note = note != null ? String(note).trim() : '';
+    await tx.save();
+
+    res.json({
+      success: true,
+      data: {
+        _id: tx._id.toString(),
+        type: 'expense',
+        source: 'expense',
         title: tx.title,
         category: tx.category,
         amount: tx.amount,
@@ -249,6 +445,77 @@ router.post('/income', requireFeature('incomeExpenseTracking'), async (req, res)
     });
 
     res.status(201).json({
+      success: true,
+      data: {
+        _id: tx._id.toString(),
+        type: 'income',
+        source: 'manual_income',
+        title: tx.title,
+        category: tx.category,
+        amount: tx.amount,
+        date: tx.date,
+        note: tx.note,
+      },
+    });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+// PUT /api/transactions/income/:id — update a manual income entry
+router.put('/income/:id', requireFeature('incomeExpenseTracking'), async (req, res) => {
+  try {
+    const schoolId = new mongoose.Types.ObjectId(req.schoolId);
+    const { id } = req.params;
+
+    if (!mongoose.isValidObjectId(id)) {
+      return res.status(400).json({ success: false, error: 'Invalid id' });
+    }
+
+    const { date, title, category, amount, note } = req.body;
+    if (!date || !title || !String(title).trim() || !category || amount == null) {
+      return res.status(400).json({ success: false, error: 'date, title, category, and amount are required' });
+    }
+    if (!category || typeof category !== 'string' || !category.trim()) {
+      return res.status(400).json({ success: false, error: 'category is required' });
+    }
+    const numAmount = Number(amount);
+    if (isNaN(numAmount) || numAmount <= 0) {
+      return res.status(400).json({ success: false, error: 'amount must be a positive number' });
+    }
+    const parsedDate = new Date(date);
+    if (isNaN(parsedDate.getTime())) {
+      return res.status(400).json({ success: false, error: 'Invalid date' });
+    }
+
+    const objId = new mongoose.Types.ObjectId(id);
+    const tx = await Transaction.findOne({
+      _id: objId,
+      school_id: schoolId,
+      type: 'income',
+    });
+
+    if (!tx) {
+      // Check if it is a fee-sourced income record in Income collection
+      const feeInc = await Income.findOne({ _id: objId, school_id: schoolId }).lean();
+      if (feeInc) {
+        return res.status(400).json({ success: false, error: 'Fee-linked records cannot be edited' });
+      }
+      return res.status(404).json({ success: false, error: 'Manual income not found' });
+    }
+
+    if (tx.related_fee_id) {
+      return res.status(400).json({ success: false, error: 'Fee-linked records cannot be edited' });
+    }
+
+    tx.title = String(title).trim();
+    tx.category = String(category).trim();
+    tx.amount = numAmount;
+    tx.date = parsedDate;
+    tx.note = note != null ? String(note).trim() : '';
+    await tx.save();
+
+    res.json({
       success: true,
       data: {
         _id: tx._id.toString(),

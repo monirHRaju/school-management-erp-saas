@@ -343,4 +343,118 @@ describe('Attendance & Income/Expense Modules', () => {
     assert.equal(dash.body.data.totalIncome, 6200); // 1200 fee + 5000 manual income
     assert.equal(dash.body.data.totalExpense, 1800);
   });
+
+  it('edits manual income and expenses, blocks fee-linked edits and cross-tenant edits, and computes /api/transactions/summary', async () => {
+    const ledgerRes = await api('GET', '/api/transactions?from=2026-03-15&to=2026-03-15', null, schoolA.token);
+    const feeRow = ledgerRes.body.data.find((r) => r.source === 'fee');
+    const manIncRow = ledgerRes.body.data.find((r) => r.source === 'manual_income');
+    const expRow = ledgerRes.body.data.find((r) => r.source === 'expense');
+
+    assert.ok(feeRow.student_id, 'Fee row should include student_id');
+
+    // 1. Editing fee-linked income record via PUT /api/transactions/income/:id is rejected with 400
+    const editFeeRes = await api(
+      'PUT',
+      `/api/transactions/income/${feeRow._id}`,
+      {
+        date: '2026-03-15',
+        title: 'Tampered Fee',
+        category: 'Other',
+        amount: 9999,
+      },
+      schoolA.token
+    );
+    assert.equal(editFeeRes.status, 400);
+
+    // 2. Invalid amount (<= 0) is rejected with 400
+    const badAmtRes = await api(
+      'PUT',
+      `/api/transactions/expense/${expRow._id}`,
+      {
+        date: '2026-03-15',
+        title: 'March Electricity Bill',
+        category: 'Other',
+        amount: 0,
+      },
+      schoolA.token
+    );
+    assert.equal(badAmtRes.status, 400);
+
+    // 3. Cross-tenant edit by School B is rejected with 404
+    const crossEditInc = await api(
+      'PUT',
+      `/api/transactions/income/${manIncRow._id}`,
+      {
+        date: '2026-03-15',
+        title: 'Hacked',
+        category: 'Other',
+        amount: 100,
+      },
+      schoolB.token
+    );
+    assert.equal(crossEditInc.status, 404);
+
+    const crossEditExp = await api(
+      'PUT',
+      `/api/transactions/expense/${expRow._id}`,
+      {
+        date: '2026-03-15',
+        title: 'Hacked',
+        category: 'Other',
+        amount: 100,
+      },
+      schoolB.token
+    );
+    assert.equal(crossEditExp.status, 404);
+
+    // 4. Valid update of manual income and expense
+    const updInc = await api(
+      'PUT',
+      `/api/transactions/income/${manIncRow._id}`,
+      {
+        date: '2026-03-15T15:00:00.000Z',
+        title: 'Updated Annual Donation',
+        category: 'Receive Donation',
+        amount: 5500,
+        note: 'Updated note',
+      },
+      schoolA.token
+    );
+    assert.equal(updInc.status, 200);
+    assert.equal(updInc.body.data.title, 'Updated Annual Donation');
+    assert.equal(updInc.body.data.amount, 5500);
+    assert.equal(updInc.body.data.note, 'Updated note');
+
+    const updExp = await api(
+      'PUT',
+      `/api/transactions/expense/${expRow._id}`,
+      {
+        date: '2026-03-15T16:00:00.000Z',
+        title: 'Updated Electricity Bill',
+        category: 'Repair',
+        amount: 2000,
+        note: 'Includes meter repair',
+      },
+      schoolA.token
+    );
+    assert.equal(updExp.status, 200);
+    assert.equal(updExp.body.data.title, 'Updated Electricity Bill');
+    assert.equal(updExp.body.data.category, 'Repair');
+    assert.equal(updExp.body.data.amount, 2000);
+
+    // 5. Verify GET /api/transactions/summary
+    const summaryRes = await api(
+      'GET',
+      '/api/transactions/summary?from=2026-03-01&to=2026-03-31',
+      null,
+      schoolA.token
+    );
+    assert.equal(summaryRes.status, 200);
+    assert.equal(summaryRes.body.data.totalIncome, 6700); // 1200 fee + 5500 updated manual income
+    assert.equal(summaryRes.body.data.totalExpense, 2000);
+    assert.equal(summaryRes.body.data.netBalance, 4700);
+    assert.equal(summaryRes.body.data.expenseByCategory[0].category, 'Repair');
+    assert.equal(summaryRes.body.data.expenseByCategory[0].amount, 2000);
+    assert.ok(summaryRes.body.data.previousPeriod);
+  });
 });
