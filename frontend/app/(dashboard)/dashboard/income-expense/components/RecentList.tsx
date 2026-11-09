@@ -112,6 +112,11 @@ export function RecentList({
                     <div className="min-w-0">
                       <div className="flex flex-wrap items-center gap-2">
                         <span className="truncate text-sm font-medium">{row.title}</span>
+                        {row.isEdited && (
+                          <span className="rounded bg-muted px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">
+                            {t('editedBadge')}
+                          </span>
+                        )}
                         <Badge variant="secondary" className="text-[11px] font-normal">
                           {row.category}
                         </Badge>

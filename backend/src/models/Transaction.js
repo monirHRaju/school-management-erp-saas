@@ -10,6 +10,7 @@ const transactionSchema = new mongoose.Schema(
     date: { type: Date, required: true },
     note: { type: String, trim: true },
     related_fee_id: { type: mongoose.Schema.Types.ObjectId, ref: 'Fee' },
+    updated_by: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
   },
   { timestamps: true }
 );

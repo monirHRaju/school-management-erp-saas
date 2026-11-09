@@ -272,7 +272,14 @@ export function TransactionList({
                           {new Date(row.date).toLocaleDateString()}
                         </TableCell>
                         <TableCell>
-                          <div className="font-medium">{row.title}</div>
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="font-medium">{row.title}</span>
+                            {row.isEdited && (
+                              <span className="rounded bg-muted px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">
+                                {t('editedBadge')}
+                              </span>
+                            )}
+                          </div>
                           {row.note && (
                             <div className="mt-0.5 text-xs text-muted-foreground">
                               {row.note}
@@ -364,7 +371,14 @@ export function TransactionList({
                   >
                     <div className="flex items-start justify-between gap-2">
                       <div className="min-w-0">
-                        <p className="font-medium leading-snug">{row.title}</p>
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <p className="font-medium leading-snug">{row.title}</p>
+                          {row.isEdited && (
+                            <span className="rounded bg-muted px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">
+                              {t('editedBadge')}
+                            </span>
+                          )}
+                        </div>
                         <p className="mt-0.5 text-xs text-muted-foreground">
                           {new Date(row.date).toLocaleDateString()}
                           {row.note ? ` · ${row.note}` : ''}

@@ -132,6 +132,7 @@ router.get('/', async (req, res) => {
       amount: r.amount,
       date: r.date,
       note: r.note || '',
+      ...(r.updated_by ? { isEdited: true } : {}),
     }));
 
     // Map expense records to LedgerRow shape
@@ -144,6 +145,7 @@ router.get('/', async (req, res) => {
       amount: r.amount,
       date: r.date,
       note: r.note || '',
+      ...(r.updated_by ? { isEdited: true } : {}),
     }));
 
     // Merge and sort by date ascending, then by createdAt
@@ -367,6 +369,7 @@ router.put('/expense/:id', requireFeature('incomeExpenseTracking'), async (req, 
     tx.amount = numAmount;
     tx.date = parsedDate;
     tx.note = note != null ? String(note).trim() : '';
+    if (req.user?._id) tx.updated_by = req.user._id;
     await tx.save();
 
     res.json({
@@ -380,6 +383,7 @@ router.put('/expense/:id', requireFeature('incomeExpenseTracking'), async (req, 
         amount: tx.amount,
         date: tx.date,
         note: tx.note,
+        isEdited: true,
       },
     });
   } catch (err) {
@@ -513,6 +517,7 @@ router.put('/income/:id', requireFeature('incomeExpenseTracking'), async (req, r
     tx.amount = numAmount;
     tx.date = parsedDate;
     tx.note = note != null ? String(note).trim() : '';
+    if (req.user?._id) tx.updated_by = req.user._id;
     await tx.save();
 
     res.json({
@@ -526,6 +531,7 @@ router.put('/income/:id', requireFeature('incomeExpenseTracking'), async (req, r
         amount: tx.amount,
         date: tx.date,
         note: tx.note,
+        isEdited: true,
       },
     });
   } catch (err) {

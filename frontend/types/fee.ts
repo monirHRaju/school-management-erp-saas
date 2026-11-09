@@ -197,6 +197,7 @@ export interface LedgerRow {
   date: string;
   note?: string;
   student_id?: string;
+  isEdited?: boolean;
 }
 
 export interface LedgerResponse {
