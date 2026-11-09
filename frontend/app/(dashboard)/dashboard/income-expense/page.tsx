@@ -1,55 +1,43 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { Suspense, useCallback, useEffect, useMemo, useState } from 'react';
+import { useSearchParams } from 'next/navigation';
 import { useTranslations } from 'next-intl';
 import {
   Download,
-  FileText,
+  FileSpreadsheet,
+  LayoutDashboard,
   Loader2,
-  Printer,
   PlusCircle,
-  Trash2,
+  Printer,
   TrendingDown,
   TrendingUp,
-  Wallet,
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { useAuth } from '@/context/AuthContext';
 import { apiRequest } from '@/lib/api';
 import {
-  getLedger,
+  buildTrendSeries,
+  formatBDT,
+  getPeriodDates,
+  type PeriodPreset,
+} from '@/lib/format';
+import {
   createExpense,
-  deleteExpense,
   createManualIncome,
+  deleteExpense,
   deleteManualIncome,
+  getLedger,
+  getTransactionsSummary,
+  updateExpense,
+  updateManualIncome,
 } from '@/lib/transactions';
-import type {
-  LedgerRow,
-  ExpenseCategory,
-  CreateExpensePayload,
-  ManualIncomeCategory,
-  CreateManualIncomePayload,
+import {
+  EXPENSE_CATEGORIES,
+  MANUAL_INCOME_CATEGORIES,
+  type LedgerRow,
+  type TransactionsSummary,
 } from '@/types/fee';
-import { EXPENSE_CATEGORIES, MANUAL_INCOME_CATEGORIES } from '@/types/fee';
-import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
-import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from '@/components/ui/table';
-import {
-  Dialog,
-  DialogContent,
-  DialogHeader,
-  DialogTitle,
-  DialogFooter,
-} from '@/components/ui/dialog';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -60,167 +48,249 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
+import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
-import { Pagination } from '@/components/ui/pagination';
+import { CategoryDonut } from './components/CategoryDonut';
+import { PeriodFilter } from './components/PeriodFilter';
+import { RecentList } from './components/RecentList';
+import { SummaryCards } from './components/SummaryCards';
+import {
+  TransactionForm,
+  type TransactionFormValues,
+} from './components/TransactionForm';
+import { TransactionList } from './components/TransactionList';
+import { TrendChart } from './components/TrendChart';
 
-interface LedgerRowWithBalance extends LedgerRow {
-  sl: number;
-  balance: number;
-}
+type ActiveTab = 'overview' | 'in' | 'out';
 
-const today = () => new Date().toISOString().split('T')[0];
-
-const emptyExpenseForm = (): CreateExpensePayload => ({
-  date: today(),
-  title: '',
-  category: 'Other',
-  amount: 0,
-  note: '',
-});
-
-const emptyIncomeForm = (): CreateManualIncomePayload => ({
-  date: today(),
-  title: '',
-  category: 'Other',
-  amount: 0,
-  note: '',
-});
-
-export default function IncomeExpensePage() {
+function IncomeExpenseContent() {
   const t = useTranslations('incomeExpense');
+  const searchParams = useSearchParams();
   const { token, school } = useAuth();
-  const [rows, setRows] = useState<LedgerRowWithBalance[]>([]);
+
+  const initialTab = useMemo<ActiveTab>(() => {
+    const param = searchParams?.get('tab');
+    if (param === 'in' || param === 'out' || param === 'overview') return param;
+    return 'overview';
+  }, [searchParams]);
+
+  const [activeTab, setActiveTab] = useState<ActiveTab>(initialTab);
+
+  useEffect(() => {
+    setActiveTab(initialTab);
+  }, [initialTab]);
+
+  // Period state — defaults to "this_month"
+  const [preset, setPreset] = useState<PeriodPreset>('this_month');
+  const [from, setFrom] = useState<string>(() => getPeriodDates('this_month').from);
+  const [to, setTo] = useState<string>(() => getPeriodDates('this_month').to);
+
+  // Data state
+  const [rows, setRows] = useState<LedgerRow[]>([]);
+  const [summary, setSummary] = useState<TransactionsSummary | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [from, setFrom] = useState('');
-  const [to, setTo] = useState('');
-  const [page, setPage] = useState(1);
-  const PAGE_SIZE = 25;
 
-  // Dynamic expense categories (loaded from school settings)
-  const [dynamicExpenseCategories, setDynamicExpenseCategories] = useState<string[]>(EXPENSE_CATEGORIES as unknown as string[]);
+  // Dynamic expense categories from school settings
+  const [dynamicExpenseCategories, setDynamicExpenseCategories] = useState<string[]>(
+    EXPENSE_CATEGORIES as unknown as string[]
+  );
 
   useEffect(() => {
     if (!token) return;
-    apiRequest<{ success: boolean; data: { feeCategories: string[]; expenseCategories: string[] } }>(
-      '/api/settings/categories', { token }
-    ).then((res) => {
-      if (res.success && res.data) {
-        if (res.data.expenseCategories?.length) setDynamicExpenseCategories(res.data.expenseCategories);
-      }
-    }).catch(() => {});
+    apiRequest<{
+      success: boolean;
+      data: { feeCategories: string[]; expenseCategories: string[] };
+    }>('/api/settings/categories', { token })
+      .then((res) => {
+        if (res.success && res.data?.expenseCategories?.length) {
+          setDynamicExpenseCategories(res.data.expenseCategories);
+        }
+      })
+      .catch(() => {});
   }, [token]);
 
-  // Expense modal
-  const [expenseModalOpen, setExpenseModalOpen] = useState(false);
-  const [expenseForm, setExpenseForm] = useState<CreateExpensePayload>(emptyExpenseForm());
-  const [expenseSubmitting, setExpenseSubmitting] = useState(false);
+  const fetchData = useCallback(
+    async (rangeFrom: string, rangeTo: string) => {
+      if (!token) return;
+      setLoading(true);
+      setError(null);
+      try {
+        const params = {
+          from: rangeFrom || undefined,
+          to: rangeTo || undefined,
+        };
+        const [ledgerRes, summaryRes] = await Promise.all([
+          getLedger(params, token),
+          getTransactionsSummary(params, token).catch(() => null),
+        ]);
+        setRows(ledgerRes.data || []);
+        if (summaryRes && summaryRes.success) {
+          setSummary(summaryRes.data);
+        } else {
+          setSummary(null);
+        }
+      } catch (e) {
+        const msg = e instanceof Error ? e.message : 'Failed to load transactions';
+        setError(msg);
+        toast.error(msg);
+        setRows([]);
+      } finally {
+        setLoading(false);
+      }
+    },
+    [token]
+  );
 
-  // Income modal
-  const [incomeModalOpen, setIncomeModalOpen] = useState(false);
-  const [incomeForm, setIncomeForm] = useState<CreateManualIncomePayload>(emptyIncomeForm());
-  const [incomeSubmitting, setIncomeSubmitting] = useState(false);
+  useEffect(() => {
+    if (preset !== 'custom') {
+      fetchData(from, to);
+    }
+  }, [fetchData, from, to, preset]);
 
-  // Delete confirmation — track both the id and whether it's income or expense
-  const [pendingDelete, setPendingDelete] = useState<{ id: string; source: 'manual_income' | 'expense' } | null>(null);
+  const handleSelectPreset = (nextPreset: PeriodPreset) => {
+    setPreset(nextPreset);
+    if (nextPreset !== 'custom') {
+      const range = getPeriodDates(nextPreset);
+      setFrom(range.from);
+      setTo(range.to);
+    }
+  };
+
+  const handleApplyCustom = () => {
+    fetchData(from, to);
+  };
+
+  // Filtered subsets for Money In / Money Out tabs
+  const incomeRows = useMemo(
+    () => rows.filter((r) => r.type === 'income'),
+    [rows]
+  );
+  const expenseRows = useMemo(
+    () => rows.filter((r) => r.type === 'expense'),
+    [rows]
+  );
+
+  const totalIncome =
+    summary?.totalIncome ??
+    incomeRows.reduce((s, r) => s + r.amount, 0);
+  const totalExpense =
+    summary?.totalExpense ??
+    expenseRows.reduce((s, r) => s + r.amount, 0);
+  const netBalance = totalIncome - totalExpense;
+
+  const trendData = useMemo(
+    () => buildTrendSeries(rows, from || undefined, to || undefined),
+    [rows, from, to]
+  );
+
+  const expenseByCategory = useMemo(() => {
+    if (summary?.expenseByCategory) return summary.expenseByCategory;
+    const map = new Map<string, number>();
+    for (const r of expenseRows) {
+      const cat = r.category || 'Other';
+      map.set(cat, (map.get(cat) || 0) + r.amount);
+    }
+    return Array.from(map.entries())
+      .map(([category, amount]) => ({ category, amount }))
+      .sort((a, b) => b.amount - a.amount);
+  }, [summary, expenseRows]);
+
+  const incomeByCategory = useMemo(() => {
+    if (summary?.incomeByCategory) return summary.incomeByCategory;
+    const map = new Map<string, number>();
+    for (const r of incomeRows) {
+      const cat = r.category || 'Other';
+      map.set(cat, (map.get(cat) || 0) + r.amount);
+    }
+    return Array.from(map.entries())
+      .map(([category, amount]) => ({ category, amount }))
+      .sort((a, b) => b.amount - a.amount);
+  }, [summary, incomeRows]);
+
+  // ── Unified Add / Edit Form Dialog state ─────────────────────────────────
+  const [formOpen, setFormOpen] = useState(false);
+  const [formMode, setFormMode] = useState<'create' | 'edit'>('create');
+  const [formType, setFormType] = useState<'income' | 'expense'>('expense');
+  const [editingRow, setEditingRow] = useState<LedgerRow | null>(null);
+  const [formSubmitting, setFormSubmitting] = useState(false);
+
+  const openCreateIncome = () => {
+    setFormMode('create');
+    setFormType('income');
+    setEditingRow(null);
+    setFormOpen(true);
+  };
+
+  const openCreateExpense = () => {
+    setFormMode('create');
+    setFormType('expense');
+    setEditingRow(null);
+    setFormOpen(true);
+  };
+
+  const openEditRow = (row: LedgerRow) => {
+    setFormMode('edit');
+    setFormType(row.type);
+    setEditingRow(row);
+    setFormOpen(true);
+  };
+
+  const handleFormSubmit = async (
+    values: TransactionFormValues,
+    keepOpen: boolean
+  ) => {
+    if (!token) return;
+    setFormSubmitting(true);
+    try {
+      if (formMode === 'create') {
+        if (formType === 'income') {
+          await createManualIncome(values, token);
+          toast.success('Money In added');
+        } else {
+          await createExpense(values, token);
+          toast.success('Money Out added');
+        }
+      } else if (editingRow) {
+        if (formType === 'income') {
+          await updateManualIncome(editingRow._id, values, token);
+          toast.success('Money In updated');
+        } else {
+          await updateExpense(editingRow._id, values, token);
+          toast.success('Money Out updated');
+        }
+      }
+
+      if (!keepOpen) {
+        setFormOpen(false);
+        setEditingRow(null);
+      }
+      fetchData(from, to);
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : 'Failed to save transaction');
+    } finally {
+      setFormSubmitting(false);
+    }
+  };
+
+  // ── Delete Confirmation ──────────────────────────────────────────────────
+  const [pendingDelete, setPendingDelete] = useState<LedgerRow | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
 
-  // Export
-  const [exporting, setExporting] = useState(false);
-
-  const fetchLedger = useCallback(async () => {
-    if (!token) return;
-    setLoading(true);
-    setError(null);
-    try {
-      const res = await getLedger({ from: from || undefined, to: to || undefined }, token);
-      const data = res.data || [];
-      let balance = 0;
-      const withBalance: LedgerRowWithBalance[] = data.map((row, i) => {
-        balance = row.type === 'income' ? balance + row.amount : balance - row.amount;
-        return { ...row, sl: i + 1, balance };
-      });
-      setRows(withBalance);
-      setPage(1);
-    } catch (e) {
-      const msg = e instanceof Error ? e.message : 'Failed to load ledger';
-      setError(msg);
-      toast.error(msg);
-      setRows([]);
-    } finally {
-      setLoading(false);
-    }
-  }, [token, from, to]);
-
-  useEffect(() => { fetchLedger(); }, [fetchLedger]);
-
-  const totalIncome = rows.reduce((s, r) => (r.type === 'income' ? s + r.amount : s), 0);
-  const totalExpense = rows.reduce((s, r) => (r.type === 'expense' ? s + r.amount : s), 0);
-  const netBalance = totalIncome - totalExpense;
-  const totalPages = Math.ceil(rows.length / PAGE_SIZE);
-  const pagedRows = rows.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
-
-  // ── Add Expense ──────────────────────────────────────────────────────────
-  const handleExpenseFormChange = (field: keyof CreateExpensePayload, value: string | number) =>
-    setExpenseForm((prev) => ({ ...prev, [field]: value }));
-
-  const handleSubmitExpense = async () => {
-    if (!token) return;
-    if (!expenseForm.title.trim()) { toast.error('Title is required'); return; }
-    if (!expenseForm.date) { toast.error('Date is required'); return; }
-    if (!expenseForm.amount || Number(expenseForm.amount) <= 0) { toast.error('Amount must be greater than 0'); return; }
-    setExpenseSubmitting(true);
-    try {
-      await createExpense({ ...expenseForm, amount: Number(expenseForm.amount) }, token);
-      toast.success('Expense added');
-      setExpenseModalOpen(false);
-      setExpenseForm(emptyExpenseForm());
-      fetchLedger();
-    } catch (e) {
-      toast.error(e instanceof Error ? e.message : 'Failed to add expense');
-    } finally {
-      setExpenseSubmitting(false);
-    }
-  };
-
-  // ── Add Income ───────────────────────────────────────────────────────────
-  const handleIncomeFormChange = (field: keyof CreateManualIncomePayload, value: string | number) =>
-    setIncomeForm((prev) => ({ ...prev, [field]: value }));
-
-  const handleSubmitIncome = async () => {
-    if (!token) return;
-    if (!incomeForm.title.trim()) { toast.error('Title is required'); return; }
-    if (!incomeForm.date) { toast.error('Date is required'); return; }
-    if (!incomeForm.amount || Number(incomeForm.amount) <= 0) { toast.error('Amount must be greater than 0'); return; }
-    setIncomeSubmitting(true);
-    try {
-      await createManualIncome({ ...incomeForm, amount: Number(incomeForm.amount) }, token);
-      toast.success('Income added');
-      setIncomeModalOpen(false);
-      setIncomeForm(emptyIncomeForm());
-      fetchLedger();
-    } catch (e) {
-      toast.error(e instanceof Error ? e.message : 'Failed to add income');
-    } finally {
-      setIncomeSubmitting(false);
-    }
-  };
-
-  // ── Delete ───────────────────────────────────────────────────────────────
   const handleConfirmDelete = async () => {
     if (!token || !pendingDelete) return;
-    const { id, source } = pendingDelete;
-    setDeletingId(id);
+    const row = pendingDelete;
+    setDeletingId(row._id);
     setPendingDelete(null);
     try {
-      if (source === 'manual_income') {
-        await deleteManualIncome(id, token);
-        toast.success('Income deleted');
+      if (row.source === 'manual_income') {
+        await deleteManualIncome(row._id, token);
+        toast.success('Money In deleted');
       } else {
-        await deleteExpense(id, token);
-        toast.success('Expense deleted');
+        await deleteExpense(row._id, token);
+        toast.success('Money Out deleted');
       }
-      fetchLedger();
+      fetchData(from, to);
     } catch (e) {
       toast.error(e instanceof Error ? e.message : 'Failed to delete');
     } finally {
@@ -228,103 +298,125 @@ export default function IncomeExpensePage() {
     }
   };
 
-  // ── Export helpers ───────────────────────────────────────────────────────
+  // ── Export & Print helpers ───────────────────────────────────────────────
+  const [exporting, setExporting] = useState(false);
+  const schoolName = school?.name ?? 'School';
   const dateRangeLabel =
     from || to
-      ? `${from ? new Date(from).toLocaleDateString() : 'Start'} – ${to ? new Date(to).toLocaleDateString() : 'Today'}`
-      : 'All dates';
+      ? `${from ? new Date(from).toLocaleDateString() : 'Start'} – ${
+          to ? new Date(to).toLocaleDateString() : 'Today'
+        }`
+      : t('periodAll');
 
-  const schoolName = school?.name ?? 'School';
-
-  const buildTableHtml = () => `
-    <table style="width:100%;border-collapse:collapse;font-size:12px;">
-      <thead>
-        <tr style="background:#f5f5f5;">
-          <th style="padding:6px 8px;text-align:left;border-bottom:2px solid #ddd;">#</th>
-          <th style="padding:6px 8px;text-align:left;border-bottom:2px solid #ddd;">Date</th>
-          <th style="padding:6px 8px;text-align:left;border-bottom:2px solid #ddd;">Title</th>
-          <th style="padding:6px 8px;text-align:left;border-bottom:2px solid #ddd;">Category</th>
-          <th style="padding:6px 8px;text-align:right;border-bottom:2px solid #ddd;color:#16a34a;">Income (৳)</th>
-          <th style="padding:6px 8px;text-align:right;border-bottom:2px solid #ddd;color:#dc2626;">Expense (৳)</th>
-          <th style="padding:6px 8px;text-align:right;border-bottom:2px solid #ddd;">Balance (৳)</th>
-        </tr>
-      </thead>
-      <tbody>
-        ${rows.map((r) => `
-          <tr style="background:${r.type === 'expense' ? '#fff5f5' : '#fff'};">
-            <td style="padding:5px 8px;border-bottom:1px solid #eee;">${r.sl}</td>
-            <td style="padding:5px 8px;border-bottom:1px solid #eee;white-space:nowrap;">${new Date(r.date).toLocaleDateString()}</td>
-            <td style="padding:5px 8px;border-bottom:1px solid #eee;">${r.title}${r.note ? ` <span style="color:#888;font-size:11px;">(${r.note})</span>` : ''}</td>
-            <td style="padding:5px 8px;border-bottom:1px solid #eee;color:#555;">${r.category}</td>
-            <td style="padding:5px 8px;border-bottom:1px solid #eee;text-align:right;color:#16a34a;font-weight:500;">${r.type === 'income' ? r.amount.toLocaleString() : ''}</td>
-            <td style="padding:5px 8px;border-bottom:1px solid #eee;text-align:right;color:#dc2626;font-weight:500;">${r.type === 'expense' ? r.amount.toLocaleString() : ''}</td>
-            <td style="padding:5px 8px;border-bottom:1px solid #eee;text-align:right;font-weight:600;color:${r.balance >= 0 ? '#2563eb' : '#ea580c'};">${r.balance.toLocaleString()}</td>
-          </tr>`).join('')}
-      </tbody>
-      <tfoot>
-        <tr>
-          <td colspan="4" style="padding:8px;font-weight:bold;border-top:2px solid #333;font-size:13px;">Total</td>
-          <td style="padding:8px;text-align:right;font-weight:bold;border-top:2px solid #333;color:#16a34a;">৳ ${totalIncome.toLocaleString()}</td>
-          <td style="padding:8px;text-align:right;font-weight:bold;border-top:2px solid #333;color:#dc2626;">৳ ${totalExpense.toLocaleString()}</td>
-          <td style="padding:8px;text-align:right;font-weight:bold;border-top:2px solid #333;color:${netBalance >= 0 ? '#2563eb' : '#ea580c'};">৳ ${netBalance.toLocaleString()}</td>
-        </tr>
-      </tfoot>
-    </table>`;
-
-  const buildDocumentHeader = () => `
-    <h1 style="font-size:20px;font-weight:bold;text-align:center;margin-bottom:4px;">${schoolName}</h1>
-    <h2 style="font-size:15px;font-weight:normal;text-align:center;color:#555;margin-bottom:12px;">Income / Expense Ledger</h2>
-    <div style="display:flex;justify-content:space-between;font-size:11px;color:#666;margin-bottom:16px;border-bottom:1px solid #ccc;padding-bottom:10px;">
-      <span>Period: ${dateRangeLabel}</span>
-      <span>Generated: ${new Date().toLocaleDateString()}</span>
-    </div>
-    <div style="display:flex;gap:12px;margin-bottom:16px;">
-      <div style="border:1px solid #ddd;border-radius:6px;padding:8px 14px;flex:1;">
-        <div style="font-size:10px;color:#888;margin-bottom:3px;">Total Income</div>
-        <div style="font-size:16px;font-weight:bold;color:#16a34a;">৳ ${totalIncome.toLocaleString()}</div>
+  const buildDocumentHtml = () => {
+    const sorted = [...rows].sort(
+      (a, b) => new Date(b.date).getTime() - new Date(a.date).getTime()
+    );
+    return `
+      <h1 style="font-size:20px;font-weight:bold;text-align:center;margin-bottom:4px;">${schoolName}</h1>
+      <h2 style="font-size:15px;font-weight:normal;text-align:center;color:#555;margin-bottom:12px;">${t('title')}</h2>
+      <div style="display:flex;justify-content:space-between;font-size:11px;color:#666;margin-bottom:16px;border-bottom:1px solid #ccc;padding-bottom:10px;">
+        <span>Period: ${dateRangeLabel}</span>
+        <span>Generated: ${new Date().toLocaleDateString()}</span>
       </div>
-      <div style="border:1px solid #ddd;border-radius:6px;padding:8px 14px;flex:1;">
-        <div style="font-size:10px;color:#888;margin-bottom:3px;">Total Expense</div>
-        <div style="font-size:16px;font-weight:bold;color:#dc2626;">৳ ${totalExpense.toLocaleString()}</div>
+      <div style="display:flex;gap:12px;margin-bottom:16px;">
+        <div style="border:1px solid #ddd;border-radius:6px;padding:8px 14px;flex:1;">
+          <div style="font-size:10px;color:#888;margin-bottom:3px;">${t('totalIncome')}</div>
+          <div style="font-size:16px;font-weight:bold;color:#16a34a;">${formatBDT(totalIncome)}</div>
+        </div>
+        <div style="border:1px solid #ddd;border-radius:6px;padding:8px 14px;flex:1;">
+          <div style="font-size:10px;color:#888;margin-bottom:3px;">${t('totalExpense')}</div>
+          <div style="font-size:16px;font-weight:bold;color:#dc2626;">${formatBDT(totalExpense)}</div>
+        </div>
+        <div style="border:1px solid #ddd;border-radius:6px;padding:8px 14px;flex:1;">
+          <div style="font-size:10px;color:#888;margin-bottom:3px;">${t('netBalance')}</div>
+          <div style="font-size:16px;font-weight:bold;color:${netBalance >= 0 ? '#2563eb' : '#ea580c'};">${formatBDT(netBalance)}</div>
+        </div>
       </div>
-      <div style="border:1px solid #ddd;border-radius:6px;padding:8px 14px;flex:1;">
-        <div style="font-size:10px;color:#888;margin-bottom:3px;">Net Balance</div>
-        <div style="font-size:16px;font-weight:bold;color:${netBalance >= 0 ? '#2563eb' : '#ea580c'};">৳ ${netBalance.toLocaleString()}</div>
-      </div>
-    </div>`;
+      <table style="width:100%;border-collapse:collapse;font-size:12px;">
+        <thead>
+          <tr style="background:#f5f5f5;">
+            <th style="padding:6px 8px;text-align:left;border-bottom:2px solid #ddd;">${t('date')}</th>
+            <th style="padding:6px 8px;text-align:left;border-bottom:2px solid #ddd;">${t('ledgerTitle')}</th>
+            <th style="padding:6px 8px;text-align:left;border-bottom:2px solid #ddd;">${t('category')}</th>
+            <th style="padding:6px 8px;text-align:right;border-bottom:2px solid #ddd;">${t('amountCol')}</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${sorted
+            .map(
+              (r) => `
+            <tr style="background:${r.type === 'expense' ? '#fff5f5' : '#fff'};">
+              <td style="padding:5px 8px;border-bottom:1px solid #eee;white-space:nowrap;">${new Date(r.date).toLocaleDateString()}</td>
+              <td style="padding:5px 8px;border-bottom:1px solid #eee;">${r.title}${
+                r.note ? ` <span style="color:#888;font-size:11px;">(${r.note})</span>` : ''
+              }</td>
+              <td style="padding:5px 8px;border-bottom:1px solid #eee;color:#555;">${r.category}</td>
+              <td style="padding:5px 8px;border-bottom:1px solid #eee;text-align:right;font-weight:600;color:${
+                r.type === 'income' ? '#16a34a' : '#dc2626'
+              };">${formatBDT(r.amount, { sign: r.type === 'income' ? 'in' : 'out' })}</td>
+            </tr>`
+            )
+            .join('')}
+        </tbody>
+      </table>`;
+  };
 
   const handlePrint = () => {
-    if (rows.length === 0) { toast.error(t('noData')); return; }
+    if (rows.length === 0) {
+      toast.error(t('noData'));
+      return;
+    }
     const win = window.open('', '', 'height=1200,width=900');
-    if (!win) { toast.error('Popup blocked — allow popups and try again.'); return; }
+    if (!win) {
+      toast.error('Popup blocked — allow popups and try again.');
+      return;
+    }
     win.document.open();
-    win.document.write(`<!DOCTYPE html><html><head><title>Income / Expense Ledger</title>
+    win.document.write(`<!DOCTYPE html><html><head><title>${t('title')}</title>
       <style>*{margin:0;padding:0;box-sizing:border-box;}body{font-family:Arial,sans-serif;padding:32px;color:#111;}</style>
-      </head><body>${buildDocumentHeader()}${buildTableHtml()}
+      </head><body>${buildDocumentHtml()}
       <div style="margin-top:20px;text-align:center;font-size:11px;color:#999;">Printed from ${schoolName} Management System</div>
       </body></html>`);
     win.document.close();
     win.focus();
-    setTimeout(() => { win.print(); win.close(); }, 400);
+    setTimeout(() => {
+      win.print();
+      win.close();
+    }, 400);
   };
 
   const handleExportPdf = async () => {
-    if (rows.length === 0) { toast.error(t('noDataExport')); return; }
+    if (rows.length === 0) {
+      toast.error(t('noDataExport'));
+      return;
+    }
     setExporting(true);
     const toastId = toast.loading(t('generatingPdf'));
     try {
       const container = document.createElement('div');
-      container.style.cssText = 'position:fixed;top:-9999px;left:-9999px;width:794px;background:#fff;padding:40px;font-family:Arial,sans-serif;font-size:13px;color:#111;';
-      container.innerHTML = buildDocumentHeader() + buildTableHtml() +
+      container.style.cssText =
+        'position:fixed;top:-9999px;left:-9999px;width:794px;background:#fff;padding:40px;font-family:Arial,sans-serif;font-size:13px;color:#111;';
+      container.innerHTML =
+        buildDocumentHtml() +
         `<div style="margin-top:20px;text-align:center;font-size:11px;color:#999;">Generated from ${schoolName} Management System · ${new Date().toLocaleString()}</div>`;
       document.body.appendChild(container);
 
       const html2canvasMod = await import('html2canvas');
       const jspdfMod = await import('jspdf');
-      const html2canvas = (html2canvasMod as any).default || (html2canvasMod as any);
-      const jsPDFCtor = (jspdfMod as any).jsPDF || (jspdfMod as any).default;
+      const html2canvas =
+        (html2canvasMod as unknown as { default?: typeof html2canvasMod.default })
+          .default || (html2canvasMod as unknown as typeof html2canvasMod.default);
+      const jsPDFCtor =
+        (jspdfMod as unknown as { jsPDF?: typeof jspdfMod.jsPDF; default?: typeof jspdfMod.jsPDF })
+          .jsPDF ||
+        (jspdfMod as unknown as { default: typeof jspdfMod.jsPDF }).default;
 
-      const canvas = await html2canvas(container, { scale: 2, useCORS: true, backgroundColor: '#ffffff' });
+      const canvas = await html2canvas(container, {
+        scale: 2,
+        useCORS: true,
+        backgroundColor: '#ffffff',
+      });
       document.body.removeChild(container);
 
       const imgData = canvas.toDataURL('image/png');
@@ -344,8 +436,9 @@ export default function IncomeExpensePage() {
         firstPage = false;
       }
 
-      const fileSuffix = from && to ? `${from}-to-${to}` : from ? `from-${from}` : to ? `to-${to}` : 'all';
-      pdf.save(`income-expense-${fileSuffix}.pdf`);
+      const fileSuffix =
+        from && to ? `${from}-to-${to}` : from ? `from-${from}` : to ? `to-${to}` : 'all';
+      pdf.save(`money-in-out-${fileSuffix}.pdf`);
       toast.success('PDF downloaded!', { id: toastId });
     } catch (e) {
       console.error(e);
@@ -355,244 +448,264 @@ export default function IncomeExpensePage() {
     }
   };
 
-  const handleExportCsv = () => {
-    if (rows.length === 0) { toast.error(t('noDataExport')); return; }
-    const header = ['SL', 'Date', 'Title', 'Category', 'Type', 'Income (BDT)', 'Expense (BDT)', 'Balance (BDT)'];
-    const csvRows = rows.map((r) => [
-      r.sl,
-      new Date(r.date).toLocaleDateString(),
-      `"${r.title.replace(/"/g, '""')}"`,
-      `"${r.category.replace(/"/g, '""')}"`,
-      r.type,
-      r.type === 'income' ? r.amount : '',
-      r.type === 'expense' ? r.amount : '',
-      r.balance,
-    ]);
-    const totalsRow = ['', '', 'TOTAL', '', '', totalIncome, totalExpense, netBalance];
-    const csvContent = [header, ...csvRows, [], totalsRow].map((row) => row.join(',')).join('\n');
-    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    const fileSuffix = from && to ? `${from}-to-${to}` : from ? `from-${from}` : to ? `to-${to}` : 'all';
-    link.download = `income-expense-${fileSuffix}.csv`;
-    link.click();
-    URL.revokeObjectURL(url);
-    toast.success('CSV downloaded!');
+  const handleExportExcel = async () => {
+    if (rows.length === 0) {
+      toast.error(t('noDataExport'));
+      return;
+    }
+    try {
+      const XLSX = await import('xlsx');
+      const sheetRows = rows.map((r) => ({
+        Date: new Date(r.date).toLocaleDateString(),
+        Description: r.title,
+        Category: r.category,
+        Type: r.type === 'income' ? 'Money In' : 'Money Out',
+        Source: r.source === 'fee' ? 'Student Fee' : r.type === 'income' ? 'Other Income' : 'Expense',
+        'Amount (BDT)': r.type === 'income' ? r.amount : -r.amount,
+        Note: r.note || '',
+      }));
+      const ws = XLSX.utils.json_to_sheet(sheetRows);
+      const wb = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(wb, ws, 'Transactions');
+      const fileSuffix =
+        from && to ? `${from}-to-${to}` : from ? `from-${from}` : to ? `to-${to}` : 'all';
+      XLSX.writeFile(wb, `money-in-out-${fileSuffix}.xlsx`);
+      toast.success('Excel downloaded!');
+    } catch (e) {
+      console.error(e);
+      toast.error('Failed to export Excel.');
+    }
   };
 
-  // ── Render ───────────────────────────────────────────────────────────────
   return (
     <div className="space-y-6">
       {/* Header */}
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h1 className="text-2xl font-semibold tracking-tight">{t('title')}</h1>
-          <p className="mt-1 text-muted-foreground">
-            {t('subtitle')}
-          </p>
+          <p className="mt-1 text-sm text-muted-foreground">{t('subtitle')}</p>
         </div>
-        <div className="flex flex-wrap gap-2">
-          <Button variant="outline" size="sm" onClick={handlePrint} disabled={exporting}>
-            <Printer className="mr-2 h-4 w-4" />
+
+        <div className="flex flex-wrap items-center gap-2">
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={handlePrint}
+            disabled={exporting}
+          >
+            <Printer className="mr-1.5 h-4 w-4" />
             {t('print')}
-          </Button>
-          <Button variant="outline" size="sm" onClick={handleExportCsv} disabled={exporting}>
-            <FileText className="mr-2 h-4 w-4" />
-            {t('exportCsv')}
-          </Button>
-          <Button variant="outline" size="sm" onClick={handleExportPdf} disabled={exporting}>
-            {exporting ? (
-              <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-            ) : (
-              <Download className="mr-2 h-4 w-4" />
-            )}
-            {t('exportPdf')}
           </Button>
           <Button
             variant="outline"
-            onClick={() => { setIncomeForm(emptyIncomeForm()); setIncomeModalOpen(true); }}
+            size="sm"
+            onClick={handleExportExcel}
+            disabled={exporting}
           >
-            <PlusCircle className="mr-2 h-4 w-4" />
+            <FileSpreadsheet className="mr-1.5 h-4 w-4" />
+            {t('exportExcel')}
+          </Button>
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={handleExportPdf}
+            disabled={exporting}
+          >
+            {exporting ? (
+              <Loader2 className="mr-1.5 h-4 w-4 animate-spin" />
+            ) : (
+              <Download className="mr-1.5 h-4 w-4" />
+            )}
+            {t('exportPdf')}
+          </Button>
+
+          <Button
+            variant="outline"
+            onClick={openCreateIncome}
+            className="border-emerald-300 bg-emerald-50/60 text-emerald-700 hover:bg-emerald-100 dark:border-emerald-800 dark:bg-emerald-950/30 dark:text-emerald-300 dark:hover:bg-emerald-950/60"
+          >
+            <PlusCircle className="mr-1.5 h-4 w-4" />
             {t('addIncome')}
           </Button>
-          <Button onClick={() => { setExpenseForm(emptyExpenseForm()); setExpenseModalOpen(true); }}>
-            <PlusCircle className="mr-2 h-4 w-4" />
+          <Button onClick={openCreateExpense}>
+            <PlusCircle className="mr-1.5 h-4 w-4" />
             {t('addExpense')}
           </Button>
         </div>
       </div>
 
-      {/* Filters */}
-      <Card>
-        <CardContent className="pt-4">
-          <div className="flex flex-wrap gap-4 items-end">
-            <div className="space-y-2">
-              <Label htmlFor="le-from">{t('fromDate')}</Label>
-              <Input id="le-from" type="date" value={from} onChange={(e) => setFrom(e.target.value)} className="w-40" />
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="le-to">{t('toDate')}</Label>
-              <Input id="le-to" type="date" value={to} onChange={(e) => setTo(e.target.value)} className="w-40" />
-            </div>
-            <Button variant="secondary" onClick={fetchLedger}>{t('apply')}</Button>
-            {(from || to) && (
-              <Button variant="ghost" onClick={() => { setFrom(''); setTo(''); }}>{t('clear')}</Button>
-            )}
-          </div>
-        </CardContent>
-      </Card>
+      {/* Period Filter Chips */}
+      <PeriodFilter
+        preset={preset}
+        from={from}
+        to={to}
+        onSelectPreset={handleSelectPreset}
+        onChangeFrom={setFrom}
+        onChangeTo={setTo}
+        onApplyCustom={handleApplyCustom}
+      />
 
-      {/* Summary Cards */}
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-        <Card>
-          <CardContent className="pt-4">
-            <div className="flex items-center gap-3">
-              <div className="rounded-full bg-green-100 p-2 dark:bg-green-900/30">
-                <TrendingUp className="h-5 w-5 text-green-600 dark:text-green-400" />
-              </div>
-              <div>
-                <p className="text-xs text-muted-foreground">{t('totalIncome')}</p>
-                <p className="text-xl font-bold text-green-600 dark:text-green-400">৳ {totalIncome.toLocaleString()}</p>
-              </div>
-            </div>
-          </CardContent>
-        </Card>
-        <Card>
-          <CardContent className="pt-4">
-            <div className="flex items-center gap-3">
-              <div className="rounded-full bg-red-100 p-2 dark:bg-red-900/30">
-                <TrendingDown className="h-5 w-5 text-red-600 dark:text-red-400" />
-              </div>
-              <div>
-                <p className="text-xs text-muted-foreground">{t('totalExpense')}</p>
-                <p className="text-xl font-bold text-red-600 dark:text-red-400">৳ {totalExpense.toLocaleString()}</p>
-              </div>
-            </div>
-          </CardContent>
-        </Card>
-        <Card>
-          <CardContent className="pt-4">
-            <div className="flex items-center gap-3">
-              <div className={cn('rounded-full p-2', netBalance >= 0 ? 'bg-blue-100 dark:bg-blue-900/30' : 'bg-orange-100 dark:bg-orange-900/30')}>
-                <Wallet className={cn('h-5 w-5', netBalance >= 0 ? 'text-blue-600 dark:text-blue-400' : 'text-orange-600 dark:text-orange-400')} />
-              </div>
-              <div>
-                <p className="text-xs text-muted-foreground">{t('netBalance')}</p>
-                <p className={cn('text-xl font-bold', netBalance >= 0 ? 'text-blue-600 dark:text-blue-400' : 'text-orange-600 dark:text-orange-400')}>
-                  ৳ {netBalance.toLocaleString()}
-                </p>
-              </div>
-            </div>
-          </CardContent>
-        </Card>
+      {/* Tabs: Overview · Money In · Money Out */}
+      <div className="flex flex-wrap items-center gap-2 border-b pb-3">
+        <button
+          type="button"
+          onClick={() => setActiveTab('overview')}
+          className={cn(
+            'inline-flex items-center gap-2 rounded-lg px-4 py-2 text-sm font-medium transition-colors',
+            activeTab === 'overview'
+              ? 'bg-primary text-primary-foreground shadow-sm'
+              : 'text-muted-foreground hover:bg-muted hover:text-foreground'
+          )}
+        >
+          <LayoutDashboard className="h-4 w-4" />
+          <span>{t('tabOverview')}</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setActiveTab('in')}
+          className={cn(
+            'inline-flex items-center gap-2 rounded-lg px-4 py-2 text-sm font-medium transition-colors',
+            activeTab === 'in'
+              ? 'bg-emerald-600 text-white shadow-sm'
+              : 'text-muted-foreground hover:bg-muted hover:text-foreground'
+          )}
+        >
+          <TrendingUp className="h-4 w-4" />
+          <span>{t('tabMoneyIn')}</span>
+          <span
+            className={cn(
+              'rounded-full px-2 py-0.5 text-xs',
+              activeTab === 'in'
+                ? 'bg-white/20 text-white'
+                : 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300'
+            )}
+          >
+            {incomeRows.length}
+          </span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setActiveTab('out')}
+          className={cn(
+            'inline-flex items-center gap-2 rounded-lg px-4 py-2 text-sm font-medium transition-colors',
+            activeTab === 'out'
+              ? 'bg-rose-600 text-white shadow-sm'
+              : 'text-muted-foreground hover:bg-muted hover:text-foreground'
+          )}
+        >
+          <TrendingDown className="h-4 w-4" />
+          <span>{t('tabMoneyOut')}</span>
+          <span
+            className={cn(
+              'rounded-full px-2 py-0.5 text-xs',
+              activeTab === 'out'
+                ? 'bg-white/20 text-white'
+                : 'bg-rose-100 text-rose-700 dark:bg-rose-950 dark:text-rose-300'
+            )}
+          >
+            {expenseRows.length}
+          </span>
+        </button>
       </div>
 
-      {/* Ledger Table */}
-      <Card>
-        <CardHeader className="pb-3">
-          <CardTitle className="text-base">{t('ledger')}</CardTitle>
-        </CardHeader>
-        <CardContent>
-          {error && <p className="mb-4 text-sm text-destructive">{error}</p>}
-          {loading ? (
-            <div className="flex items-center justify-center py-12">
-              <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />
-            </div>
-          ) : rows.length === 0 ? (
-            <p className="py-8 text-center text-muted-foreground">
-              {t('noRecords')}
-            </p>
-          ) : (
-            <div className="overflow-x-auto rounded-md border">
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead className="w-12 text-center">{t('sl')}</TableHead>
-                    <TableHead>{t('date')}</TableHead>
-                    <TableHead>{t('ledgerTitle')}</TableHead>
-                    <TableHead>{t('category')}</TableHead>
-                    <TableHead className="text-right text-green-600">{t('income')}</TableHead>
-                    <TableHead className="text-right text-red-600">{t('expense')}</TableHead>
-                    <TableHead className="text-right">{t('balance')}</TableHead>
-                    <TableHead className="w-10" />
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {pagedRows.map((row) => (
-                    <TableRow
-                      key={row._id}
-                      className={row.type === 'expense' ? 'bg-red-50/40 dark:bg-red-950/10' : ''}
-                    >
-                      <TableCell className="text-center text-xs text-muted-foreground">{row.sl}</TableCell>
-                      <TableCell className="text-xs whitespace-nowrap">
-                        {new Date(row.date).toLocaleDateString()}
-                      </TableCell>
-                      <TableCell>
-                        <span className="font-medium">{row.title}</span>
-                        {row.note && (
-                          <span className="ml-2 text-xs text-muted-foreground">({row.note})</span>
-                        )}
-                      </TableCell>
-                      <TableCell className="text-sm text-muted-foreground">{row.category}</TableCell>
-                      <TableCell className="text-right font-medium text-green-600">
-                        {row.type === 'income' ? row.amount.toLocaleString() : ''}
-                      </TableCell>
-                      <TableCell className="text-right font-medium text-red-600">
-                        {row.type === 'expense' ? row.amount.toLocaleString() : ''}
-                      </TableCell>
-                      <TableCell
-                        className={cn(
-                          'text-right font-semibold',
-                          row.balance >= 0 ? 'text-blue-600 dark:text-blue-400' : 'text-orange-600 dark:text-orange-400'
-                        )}
-                      >
-                        {row.balance.toLocaleString()}
-                      </TableCell>
-                      <TableCell>
-                        {(row.source === 'expense' || row.source === 'manual_income') && (
-                          <button
-                            onClick={() => setPendingDelete({ id: row._id, source: row.source as 'expense' | 'manual_income' })}
-                            disabled={deletingId === row._id}
-                            className="text-muted-foreground hover:text-destructive disabled:opacity-40 transition-colors"
-                            title={row.source === 'expense' ? 'Delete expense' : 'Delete income'}
-                          >
-                            {deletingId === row._id ? (
-                              <Loader2 className="h-4 w-4 animate-spin" />
-                            ) : (
-                              <Trash2 className="h-4 w-4" />
-                            )}
-                          </button>
-                        )}
-                      </TableCell>
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
-            </div>
-          )}
-          <Pagination
-            page={page}
-            totalPages={totalPages}
-            total={rows.length}
-            limit={PAGE_SIZE}
-            onPageChange={setPage}
+      {error && (
+        <div className="rounded-lg border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm text-destructive">
+          {error}
+        </div>
+      )}
+
+      {/* Tab Content */}
+      {activeTab === 'overview' && (
+        <div className="space-y-6">
+          <SummaryCards
+            totalIncome={totalIncome}
+            totalExpense={totalExpense}
+            netBalance={netBalance}
+            previousPeriod={summary?.previousPeriod}
           />
-        </CardContent>
-      </Card>
+
+          <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
+            <TrendChart data={trendData} loading={loading} />
+            <CategoryDonut
+              expenseByCategory={expenseByCategory}
+              incomeByCategory={incomeByCategory}
+              loading={loading}
+            />
+          </div>
+
+          <RecentList
+            rows={rows}
+            loading={loading}
+            onSelectTab={(tab) => setActiveTab(tab)}
+            onAddIncome={openCreateIncome}
+            onAddExpense={openCreateExpense}
+          />
+        </div>
+      )}
+
+      {activeTab === 'in' && (
+        <TransactionList
+          type="income"
+          rows={incomeRows}
+          loading={loading}
+          deletingId={deletingId}
+          onAdd={openCreateIncome}
+          onEdit={openEditRow}
+          onDelete={setPendingDelete}
+        />
+      )}
+
+      {activeTab === 'out' && (
+        <TransactionList
+          type="expense"
+          rows={expenseRows}
+          loading={loading}
+          deletingId={deletingId}
+          onAdd={openCreateExpense}
+          onEdit={openEditRow}
+          onDelete={setPendingDelete}
+        />
+      )}
+
+      {/* Add / Edit Transaction Modal */}
+      <TransactionForm
+        open={formOpen}
+        onOpenChange={setFormOpen}
+        mode={formMode}
+        type={formType}
+        categories={
+          formType === 'income'
+            ? (MANUAL_INCOME_CATEGORIES as unknown as string[])
+            : dynamicExpenseCategories
+        }
+        initialRow={editingRow}
+        submitting={formSubmitting}
+        onSubmit={handleFormSubmit}
+      />
 
       {/* Delete Confirmation */}
       <AlertDialog
         open={!!pendingDelete}
-        onOpenChange={(open) => { if (!open) setPendingDelete(null); }}
+        onOpenChange={(open) => {
+          if (!open) setPendingDelete(null);
+        }}
       >
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>
-              {pendingDelete?.source === 'manual_income' ? t('deleteIncome') : t('deleteExpense')}
+              {pendingDelete?.source === 'manual_income'
+                ? t('deleteIncome')
+                : t('deleteExpense')}
             </AlertDialogTitle>
             <AlertDialogDescription>
-              {t('deleteConfirm', { type: pendingDelete?.source === 'manual_income' ? t('incomeType') : t('expenseType') })}
+              {t('deleteConfirm', {
+                type:
+                  pendingDelete?.source === 'manual_income'
+                    ? t('incomeType')
+                    : t('expenseType'),
+              })}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
@@ -606,156 +719,20 @@ export default function IncomeExpensePage() {
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
-
-      {/* Add Income Modal */}
-      <Dialog open={incomeModalOpen} onOpenChange={setIncomeModalOpen}>
-        <DialogContent className="sm:max-w-md">
-          <DialogHeader>
-            <DialogTitle>{t('addIncome')}</DialogTitle>
-          </DialogHeader>
-          <div className="space-y-4 py-2">
-            <div className="space-y-2">
-              <Label htmlFor="inc-date">{t('date')}</Label>
-              <Input
-                id="inc-date"
-                type="date"
-                value={incomeForm.date}
-                onChange={(e) => handleIncomeFormChange('date', e.target.value)}
-              />
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="inc-title">{t('title2')}</Label>
-              <Input
-                id="inc-title"
-                type="text"
-                placeholder={t('titlePlaceholder')}
-                value={incomeForm.title}
-                onChange={(e) => handleIncomeFormChange('title', e.target.value)}
-              />
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="inc-category">{t('category')}</Label>
-              <select
-                id="inc-category"
-                value={incomeForm.category}
-                onChange={(e) => handleIncomeFormChange('category', e.target.value as ManualIncomeCategory)}
-                className={cn(
-                  'flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2'
-                )}
-              >
-                {MANUAL_INCOME_CATEGORIES.map((c) => (
-                  <option key={c} value={c}>{c}</option>
-                ))}
-              </select>
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="inc-amount">{t('amount')}</Label>
-              <Input
-                id="inc-amount"
-                type="number"
-                min={1}
-                placeholder="0"
-                value={incomeForm.amount || ''}
-                onChange={(e) => handleIncomeFormChange('amount', e.target.value)}
-              />
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="inc-note">{t('noteLabel')}</Label>
-              <Input
-                id="inc-note"
-                type="text"
-                placeholder={t('additionalDetails')}
-                value={incomeForm.note || ''}
-                onChange={(e) => handleIncomeFormChange('note', e.target.value)}
-              />
-            </div>
-          </div>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setIncomeModalOpen(false)} disabled={incomeSubmitting}>
-              {t('cancel')}
-            </Button>
-            <Button onClick={handleSubmitIncome} disabled={incomeSubmitting}>
-              {incomeSubmitting && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-              {t('addIncome')}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-
-      {/* Add Expense Modal */}
-      <Dialog open={expenseModalOpen} onOpenChange={setExpenseModalOpen}>
-        <DialogContent className="sm:max-w-md">
-          <DialogHeader>
-            <DialogTitle>{t('addExpense')}</DialogTitle>
-          </DialogHeader>
-          <div className="space-y-4 py-2">
-            <div className="space-y-2">
-              <Label htmlFor="exp-date">{t('date')}</Label>
-              <Input
-                id="exp-date"
-                type="date"
-                value={expenseForm.date}
-                onChange={(e) => handleExpenseFormChange('date', e.target.value)}
-              />
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="exp-title">{t('title2')}</Label>
-              <Input
-                id="exp-title"
-                type="text"
-                placeholder={t('expensePlaceholder')}
-                value={expenseForm.title}
-                onChange={(e) => handleExpenseFormChange('title', e.target.value)}
-              />
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="exp-category">{t('category')}</Label>
-              <select
-                id="exp-category"
-                value={expenseForm.category}
-                onChange={(e) => handleExpenseFormChange('category', e.target.value as ExpenseCategory)}
-                className={cn(
-                  'flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2'
-                )}
-              >
-                {dynamicExpenseCategories.map((c) => (
-                  <option key={c} value={c}>{c}</option>
-                ))}
-              </select>
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="exp-amount">{t('amount')}</Label>
-              <Input
-                id="exp-amount"
-                type="number"
-                min={1}
-                placeholder="0"
-                value={expenseForm.amount || ''}
-                onChange={(e) => handleExpenseFormChange('amount', e.target.value)}
-              />
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="exp-note">{t('noteLabel')}</Label>
-              <Input
-                id="exp-note"
-                type="text"
-                placeholder={t('additionalDetails')}
-                value={expenseForm.note || ''}
-                onChange={(e) => handleExpenseFormChange('note', e.target.value)}
-              />
-            </div>
-          </div>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setExpenseModalOpen(false)} disabled={expenseSubmitting}>
-              {t('cancel')}
-            </Button>
-            <Button onClick={handleSubmitExpense} disabled={expenseSubmitting}>
-              {expenseSubmitting && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-              {t('addExpense')}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
     </div>
+  );
+}
+
+export default function IncomeExpensePage() {
+  return (
+    <Suspense
+      fallback={
+        <div className="flex items-center justify-center py-20">
+          <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />
+        </div>
+      }
+    >
+      <IncomeExpenseContent />
+    </Suspense>
   );
 }

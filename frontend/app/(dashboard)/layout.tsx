@@ -13,7 +13,6 @@ import {
   LayoutDashboard,
   GraduationCap,
   Receipt,
-  TrendingUp,
   CalendarCheck,
   ArrowLeftRight,
   MessageSquare,
@@ -108,7 +107,6 @@ const navItems: NavItem[] = [
     roles: ['admin', 'staff', 'accountant'],
     children: [
       { href: '/dashboard/fees', labelKey: 'feesAndDue', icon: Receipt },
-      { href: '/dashboard/income', labelKey: 'income', icon: TrendingUp },
       { href: '/dashboard/income-expense', labelKey: 'incomeExpense', icon: ArrowLeftRight },
     ],
   },
