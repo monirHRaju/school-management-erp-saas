@@ -6,6 +6,7 @@ import {
   ArrowUpRight,
   CheckCircle2,
   AlertTriangle,
+  HelpCircle,
   Info,
   TrendingDown,
   TrendingUp,
@@ -21,6 +22,7 @@ interface SummaryCardsProps {
   totalExpense: number;
   netBalance: number;
   previousPeriod?: TransactionsSummary['previousPeriod'];
+  loading?: boolean;
 }
 
 function getDeltaBadge(
@@ -53,8 +55,26 @@ export function SummaryCards({
   totalExpense,
   netBalance,
   previousPeriod,
+  loading,
 }: SummaryCardsProps) {
   const t = useTranslations('incomeExpense');
+
+  if (loading) {
+    return (
+      <div className="space-y-3">
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+          {[1, 2, 3].map((n) => (
+            <Card key={n}>
+              <CardContent className="pt-5">
+                <div className="h-20 animate-pulse rounded-lg bg-muted" />
+              </CardContent>
+            </Card>
+          ))}
+        </div>
+        <div className="h-10 animate-pulse rounded-lg bg-muted" />
+      </div>
+    );
+  }
 
   const inDelta = getDeltaBadge(totalIncome, previousPeriod?.totalIncome, false);
   const outDelta = getDeltaBadge(totalExpense, previousPeriod?.totalExpense, true);
@@ -70,9 +90,17 @@ export function SummaryCards({
           <CardContent className="pt-5">
             <div className="flex items-start justify-between gap-3">
               <div className="space-y-1">
-                <p className="text-xs font-medium uppercase tracking-wider text-muted-foreground">
-                  {t('totalIncome')}
-                </p>
+                <div className="flex items-center gap-1.5">
+                  <p className="text-xs font-medium uppercase tracking-wider text-muted-foreground">
+                    {t('totalIncome')}
+                  </p>
+                  <span
+                    title={t('tooltipMoneyIn')}
+                    className="cursor-help text-muted-foreground/70 hover:text-foreground"
+                  >
+                    <HelpCircle className="h-3.5 w-3.5" />
+                  </span>
+                </div>
                 <p className="text-2xl font-bold text-emerald-600 dark:text-emerald-400">
                   {formatBDT(totalIncome)}
                 </p>
@@ -110,9 +138,17 @@ export function SummaryCards({
           <CardContent className="pt-5">
             <div className="flex items-start justify-between gap-3">
               <div className="space-y-1">
-                <p className="text-xs font-medium uppercase tracking-wider text-muted-foreground">
-                  {t('totalExpense')}
-                </p>
+                <div className="flex items-center gap-1.5">
+                  <p className="text-xs font-medium uppercase tracking-wider text-muted-foreground">
+                    {t('totalExpense')}
+                  </p>
+                  <span
+                    title={t('tooltipMoneyOut')}
+                    className="cursor-help text-muted-foreground/70 hover:text-foreground"
+                  >
+                    <HelpCircle className="h-3.5 w-3.5" />
+                  </span>
+                </div>
                 <p className="text-2xl font-bold text-rose-600 dark:text-rose-400">
                   {formatBDT(totalExpense)}
                 </p>
@@ -156,9 +192,17 @@ export function SummaryCards({
           <CardContent className="pt-5">
             <div className="flex items-start justify-between gap-3">
               <div className="space-y-1">
-                <p className="text-xs font-medium uppercase tracking-wider text-muted-foreground">
-                  {t('netBalance')}
-                </p>
+                <div className="flex items-center gap-1.5">
+                  <p className="text-xs font-medium uppercase tracking-wider text-muted-foreground">
+                    {t('netBalance')}
+                  </p>
+                  <span
+                    title={t('tooltipMoneyLeft')}
+                    className="cursor-help text-muted-foreground/70 hover:text-foreground"
+                  >
+                    <HelpCircle className="h-3.5 w-3.5" />
+                  </span>
+                </div>
                 <p
                   className={cn(
                     'text-2xl font-bold',

@@ -1,15 +1,18 @@
 'use client';
 
-import { Suspense, useCallback, useEffect, useMemo, useState } from 'react';
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { useTranslations } from 'next-intl';
 import {
+  ChevronDown,
   Download,
   FileSpreadsheet,
+  FileText,
   LayoutDashboard,
   Loader2,
   PlusCircle,
   Printer,
+  RefreshCw,
   TrendingDown,
   TrendingUp,
 } from 'lucide-react';
@@ -246,18 +249,18 @@ function IncomeExpenseContent() {
       if (formMode === 'create') {
         if (formType === 'income') {
           await createManualIncome(values, token);
-          toast.success('Money In added');
+          toast.success(t('toastIncomeAdded'));
         } else {
           await createExpense(values, token);
-          toast.success('Money Out added');
+          toast.success(t('toastExpenseAdded'));
         }
       } else if (editingRow) {
         if (formType === 'income') {
           await updateManualIncome(editingRow._id, values, token);
-          toast.success('Money In updated');
+          toast.success(t('toastIncomeUpdated'));
         } else {
           await updateExpense(editingRow._id, values, token);
-          toast.success('Money Out updated');
+          toast.success(t('toastExpenseUpdated'));
         }
       }
 
@@ -285,10 +288,10 @@ function IncomeExpenseContent() {
     try {
       if (row.source === 'manual_income') {
         await deleteManualIncome(row._id, token);
-        toast.success('Money In deleted');
+        toast.success(t('toastIncomeDeleted'));
       } else {
         await deleteExpense(row._id, token);
-        toast.success('Money Out deleted');
+        toast.success(t('toastExpenseDeleted'));
       }
       fetchData(from, to);
     } catch (e) {
@@ -298,8 +301,26 @@ function IncomeExpenseContent() {
     }
   };
 
-  // ── Export & Print helpers ───────────────────────────────────────────────
+  // ── Consolidated Download Menu & Export helpers ──────────────────────────
   const [exporting, setExporting] = useState(false);
+  const [downloadMenuOpen, setDownloadMenuOpen] = useState(false);
+  const downloadMenuRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    const handleClickOutside = (ev: MouseEvent) => {
+      if (
+        downloadMenuRef.current &&
+        !downloadMenuRef.current.contains(ev.target as Node)
+      ) {
+        setDownloadMenuOpen(false);
+      }
+    };
+    if (downloadMenuOpen) {
+      document.addEventListener('mousedown', handleClickOutside);
+    }
+    return () => document.removeEventListener('mousedown', handleClickOutside);
+  }, [downloadMenuOpen]);
+
   const schoolName = school?.name ?? 'School';
   const dateRangeLabel =
     from || to
@@ -312,6 +333,42 @@ function IncomeExpenseContent() {
     const sorted = [...rows].sort(
       (a, b) => new Date(b.date).getTime() - new Date(a.date).getTime()
     );
+    const categoryBreakdownHtml =
+      expenseByCategory.length > 0 || incomeByCategory.length > 0
+        ? `
+      <div style="margin-bottom:18px;">
+        <h3 style="font-size:13px;font-weight:bold;margin-bottom:8px;color:#333;">${t('summaryBreakdownTitle')}</h3>
+        <div style="display:flex;gap:16px;">
+          <div style="flex:1;border:1px solid #e5e7eb;border-radius:6px;padding:8px 12px;">
+            <div style="font-size:11px;font-weight:bold;color:#16a34a;margin-bottom:6px;">${t('tabMoneyIn')}</div>
+            ${
+              incomeByCategory.length === 0
+                ? '<div style="font-size:11px;color:#888;">—</div>'
+                : incomeByCategory
+                    .map(
+                      (c) =>
+                        `<div style="display:flex;justify-content:space-between;font-size:11px;padding:2px 0;"><span>${c.category}</span><span style="font-weight:600;">${formatBDT(c.amount)}</span></div>`
+                    )
+                    .join('')
+            }
+          </div>
+          <div style="flex:1;border:1px solid #e5e7eb;border-radius:6px;padding:8px 12px;">
+            <div style="font-size:11px;font-weight:bold;color:#dc2626;margin-bottom:6px;">${t('tabMoneyOut')}</div>
+            ${
+              expenseByCategory.length === 0
+                ? '<div style="font-size:11px;color:#888;">—</div>'
+                : expenseByCategory
+                    .map(
+                      (c) =>
+                        `<div style="display:flex;justify-content:space-between;font-size:11px;padding:2px 0;"><span>${c.category}</span><span style="font-weight:600;">${formatBDT(c.amount)}</span></div>`
+                    )
+                    .join('')
+            }
+          </div>
+        </div>
+      </div>`
+        : '';
+
     return `
       <h1 style="font-size:20px;font-weight:bold;text-align:center;margin-bottom:4px;">${schoolName}</h1>
       <h2 style="font-size:15px;font-weight:normal;text-align:center;color:#555;margin-bottom:12px;">${t('title')}</h2>
@@ -333,6 +390,7 @@ function IncomeExpenseContent() {
           <div style="font-size:16px;font-weight:bold;color:${netBalance >= 0 ? '#2563eb' : '#ea580c'};">${formatBDT(netBalance)}</div>
         </div>
       </div>
+      ${categoryBreakdownHtml}
       <table style="width:100%;border-collapse:collapse;font-size:12px;">
         <thead>
           <tr style="background:#f5f5f5;">
@@ -363,13 +421,14 @@ function IncomeExpenseContent() {
   };
 
   const handlePrint = () => {
+    setDownloadMenuOpen(false);
     if (rows.length === 0) {
       toast.error(t('noData'));
       return;
     }
     const win = window.open('', '', 'height=1200,width=900');
     if (!win) {
-      toast.error('Popup blocked — allow popups and try again.');
+      toast.error(t('toastPopupBlocked'));
       return;
     }
     win.document.open();
@@ -387,6 +446,7 @@ function IncomeExpenseContent() {
   };
 
   const handleExportPdf = async () => {
+    setDownloadMenuOpen(false);
     if (rows.length === 0) {
       toast.error(t('noDataExport'));
       return;
@@ -439,7 +499,7 @@ function IncomeExpenseContent() {
       const fileSuffix =
         from && to ? `${from}-to-${to}` : from ? `from-${from}` : to ? `to-${to}` : 'all';
       pdf.save(`money-in-out-${fileSuffix}.pdf`);
-      toast.success('PDF downloaded!', { id: toastId });
+      toast.success(t('toastPdfSuccess'), { id: toastId });
     } catch (e) {
       console.error(e);
       toast.error('Failed to generate PDF.', { id: toastId });
@@ -449,6 +509,7 @@ function IncomeExpenseContent() {
   };
 
   const handleExportExcel = async () => {
+    setDownloadMenuOpen(false);
     if (rows.length === 0) {
       toast.error(t('noDataExport'));
       return;
@@ -460,7 +521,12 @@ function IncomeExpenseContent() {
         Description: r.title,
         Category: r.category,
         Type: r.type === 'income' ? 'Money In' : 'Money Out',
-        Source: r.source === 'fee' ? 'Student Fee' : r.type === 'income' ? 'Other Income' : 'Expense',
+        Source:
+          r.source === 'fee'
+            ? 'Student Fee'
+            : r.type === 'income'
+            ? 'Other Income'
+            : 'Expense',
         'Amount (BDT)': r.type === 'income' ? r.amount : -r.amount,
         Note: r.note || '',
       }));
@@ -470,11 +536,39 @@ function IncomeExpenseContent() {
       const fileSuffix =
         from && to ? `${from}-to-${to}` : from ? `from-${from}` : to ? `to-${to}` : 'all';
       XLSX.writeFile(wb, `money-in-out-${fileSuffix}.xlsx`);
-      toast.success('Excel downloaded!');
+      toast.success(t('toastExcelSuccess'));
     } catch (e) {
       console.error(e);
       toast.error('Failed to export Excel.');
     }
+  };
+
+  const handleExportCsv = () => {
+    setDownloadMenuOpen(false);
+    if (rows.length === 0) {
+      toast.error(t('noDataExport'));
+      return;
+    }
+    const header = ['Date', 'Description', 'Category', 'Type', 'Amount (BDT)', 'Note'];
+    const csvRows = rows.map((r) => [
+      new Date(r.date).toLocaleDateString(),
+      `"${r.title.replace(/"/g, '""')}"`,
+      `"${r.category.replace(/"/g, '""')}"`,
+      r.type === 'income' ? 'Money In' : 'Money Out',
+      r.type === 'income' ? r.amount : -r.amount,
+      `"${(r.note || '').replace(/"/g, '""')}"`,
+    ]);
+    const csvContent = [header, ...csvRows].map((row) => row.join(',')).join('\n');
+    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    const fileSuffix =
+      from && to ? `${from}-to-${to}` : from ? `from-${from}` : to ? `to-${to}` : 'all';
+    link.download = `money-in-out-${fileSuffix}.csv`;
+    link.click();
+    URL.revokeObjectURL(url);
+    toast.success(t('toastCsvSuccess'));
   };
 
   return (
@@ -487,37 +581,60 @@ function IncomeExpenseContent() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={handlePrint}
-            disabled={exporting}
-          >
-            <Printer className="mr-1.5 h-4 w-4" />
-            {t('print')}
-          </Button>
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={handleExportExcel}
-            disabled={exporting}
-          >
-            <FileSpreadsheet className="mr-1.5 h-4 w-4" />
-            {t('exportExcel')}
-          </Button>
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={handleExportPdf}
-            disabled={exporting}
-          >
-            {exporting ? (
-              <Loader2 className="mr-1.5 h-4 w-4 animate-spin" />
-            ) : (
-              <Download className="mr-1.5 h-4 w-4" />
+          {/* Single Download / Print Dropdown Menu */}
+          <div className="relative" ref={downloadMenuRef}>
+            <Button
+              variant="outline"
+              onClick={() => setDownloadMenuOpen((prev) => !prev)}
+              disabled={exporting}
+            >
+              {exporting ? (
+                <Loader2 className="mr-1.5 h-4 w-4 animate-spin" />
+              ) : (
+                <Download className="mr-1.5 h-4 w-4" />
+              )}
+              {t('download')}
+              <ChevronDown className="ml-1.5 h-3.5 w-3.5 text-muted-foreground" />
+            </Button>
+
+            {downloadMenuOpen && (
+              <div className="absolute right-0 z-30 mt-1.5 w-48 rounded-xl border bg-popover p-1.5 text-popover-foreground shadow-lg">
+                <button
+                  type="button"
+                  onClick={handleExportPdf}
+                  className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-xs font-medium transition-colors hover:bg-muted"
+                >
+                  <Download className="h-4 w-4 text-rose-500" />
+                  <span>{t('exportPdf')}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={handleExportExcel}
+                  className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-xs font-medium transition-colors hover:bg-muted"
+                >
+                  <FileSpreadsheet className="h-4 w-4 text-emerald-600" />
+                  <span>{t('exportExcel')}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={handleExportCsv}
+                  className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-xs font-medium transition-colors hover:bg-muted"
+                >
+                  <FileText className="h-4 w-4 text-blue-500" />
+                  <span>{t('exportCsv')}</span>
+                </button>
+                <div className="my-1 border-t" />
+                <button
+                  type="button"
+                  onClick={handlePrint}
+                  className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-xs font-medium transition-colors hover:bg-muted"
+                >
+                  <Printer className="h-4 w-4 text-muted-foreground" />
+                  <span>{t('print')}</span>
+                </button>
+              </div>
             )}
-            {t('exportPdf')}
-          </Button>
+          </div>
 
           <Button
             variant="outline"
@@ -611,8 +728,17 @@ function IncomeExpenseContent() {
       </div>
 
       {error && (
-        <div className="rounded-lg border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm text-destructive">
-          {error}
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm text-destructive">
+          <span>{error}</span>
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => fetchData(from, to)}
+            className="h-8 border-destructive/30 text-destructive hover:bg-destructive/20"
+          >
+            <RefreshCw className="mr-1.5 h-3.5 w-3.5" />
+            {t('retry')}
+          </Button>
         </div>
       )}
 
@@ -624,6 +750,7 @@ function IncomeExpenseContent() {
             totalExpense={totalExpense}
             netBalance={netBalance}
             previousPeriod={summary?.previousPeriod}
+            loading={loading}
           />
 
           <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">

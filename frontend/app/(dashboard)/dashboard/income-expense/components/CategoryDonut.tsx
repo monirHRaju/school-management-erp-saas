@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 import { useTranslations } from 'next-intl';
+import { HelpCircle } from 'lucide-react';
 import { PieChart, Pie, Cell, Tooltip, ResponsiveContainer } from 'recharts';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { formatBDT } from '@/lib/format';
@@ -63,9 +64,17 @@ export function CategoryDonut({
     <Card>
       <CardHeader className="pb-2">
         <div className="flex items-center justify-between gap-2">
-          <CardTitle className="text-base">
-            {mode === 'expense' ? t('categoryChartTitle') : t('categoryChartIncomeTitle')}
-          </CardTitle>
+          <div className="flex items-center gap-1.5">
+            <CardTitle className="text-base">
+              {mode === 'expense' ? t('categoryChartTitle') : t('categoryChartIncomeTitle')}
+            </CardTitle>
+            <span
+              title={t('tooltipCategoryChart')}
+              className="cursor-help text-muted-foreground/70 hover:text-foreground"
+            >
+              <HelpCircle className="h-3.5 w-3.5" />
+            </span>
+          </div>
           <div className="inline-flex rounded-lg bg-muted p-0.5 text-xs">
             <button
               type="button"

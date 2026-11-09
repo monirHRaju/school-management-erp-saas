@@ -212,8 +212,10 @@ export function TransactionList({
 
       <CardContent>
         {loading ? (
-          <div className="flex items-center justify-center py-12">
-            <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />
+          <div className="space-y-2.5 py-2">
+            {[1, 2, 3, 4, 5].map((n) => (
+              <div key={n} className="h-14 animate-pulse rounded-lg bg-muted" />
+            ))}
           </div>
         ) : filteredRows.length === 0 ? (
           <div className="flex flex-col items-center justify-center gap-3 rounded-xl border border-dashed py-12 px-4 text-center">
