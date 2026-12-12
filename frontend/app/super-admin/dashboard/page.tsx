@@ -155,11 +155,27 @@ export default function SuperAdminDashboard() {
 
         {/* Stats */}
         {stats && (
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-4">
             <StatCard label="Total Schools" value={stats.totalSchools} sub={`+${stats.newSchoolsLast30Days} this month`} />
             <StatCard label="Total Students" value={stats.totalStudents} />
             <StatCard label="Total Users" value={stats.totalUsers} />
-            <StatCard label="Pro Schools" value={stats.planBreakdown['pro'] || 0} sub={`${stats.planBreakdown['free'] || 0} on free`} />
+            <StatCard
+              label="Plan Mix"
+              value={`${stats.planBreakdown['pro'] || 0} Pro`}
+              sub={`${stats.planBreakdown['standard'] || 0} Std · ${stats.planBreakdown['free'] || 0} Free`}
+            />
+            <StatCard
+              label="Est. MRR"
+              value={`৳${(stats.estimatedMrr || 0).toLocaleString()}`}
+              sub={`${stats.statusBreakdown?.['suspended'] || 0} suspended`}
+            />
+            <Link href="/super-admin/subscription-orders" className="block hover:opacity-90 transition-opacity">
+              <StatCard
+                label="Pending Orders"
+                value={stats.pendingSubscriptionOrders || 0}
+                sub="Review plan payments →"
+              />
+            </Link>
           </div>
         )}
 
@@ -214,13 +230,28 @@ export default function SuperAdminDashboard() {
                       <td className="px-6 py-3 font-medium text-white">{s.name}</td>
                       <td className="px-6 py-3 text-zinc-400 font-mono text-xs">{s.slug}</td>
                       <td className="px-6 py-3">
-                        <span className={`inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium ${
-                          s.plan_slug === 'pro'
-                            ? 'bg-indigo-900/40 text-indigo-300'
-                            : 'bg-zinc-700 text-zinc-300'
-                        }`}>
-                          {s.plan_slug}
-                        </span>
+                        <div className="flex items-center gap-1.5">
+                          <span className={`inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium capitalize ${
+                            s.plan_slug === 'pro'
+                              ? 'bg-violet-900/40 text-violet-300'
+                              : s.plan_slug === 'standard'
+                                ? 'bg-indigo-900/40 text-indigo-300'
+                                : 'bg-zinc-700 text-zinc-300'
+                          }`}>
+                            {s.plan_slug || 'free'}
+                          </span>
+                          {s.subscription_status && s.subscription_status !== 'active' && (
+                            <span className={`inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-medium capitalize ${
+                              s.subscription_status === 'suspended'
+                                ? 'bg-red-900/40 text-red-300'
+                                : s.subscription_status === 'trial'
+                                  ? 'bg-sky-900/40 text-sky-300'
+                                  : 'bg-amber-900/40 text-amber-300'
+                            }`}>
+                              {s.subscription_status.replace('_', ' ')}
+                            </span>
+                          )}
+                        </div>
                       </td>
                       <td className="px-6 py-3 text-zinc-400 text-xs">
                         {s.subscription_expiry

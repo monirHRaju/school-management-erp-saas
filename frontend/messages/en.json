@@ -240,7 +240,12 @@
     "academicConfig": "Academic Configuration",
     "academicConfigDesc": "Manage the lists of Classes, Sections, Shifts, and Groups used across the school.",
     "openAcademic": "Open Academic Settings",
-    "manageAcademic": "Manage Academic Settings"
+    "manageAcademic": "Manage Academic Settings",
+    "operationalSettings": "Subscription-Wise Operational Settings",
+    "operationalSettingsDesc": "Customize automation, finance rules, guardian visibility, and attendance policies unlocked by your current plan.",
+    "savePreferences": "Save Operational Settings",
+    "managePlanAndLimits": "Manage Plan & Limits",
+    "upgradeBadge": "Upgrade"
   },
   "academic": {
     "title": "Academic Settings",
@@ -703,7 +708,21 @@
     "upgradeNote": "Contact us to upgrade or renew your plan and our team will activate it within 24 hours. Questions? Contact",
     "expiredLabel": "Expired",
     "customLimits": "(custom limits applied)",
-    "contact": "support@amarschool.app"
+    "contact": "support@amarschool.app",
+    "monthly": "Monthly",
+    "yearly": "Yearly",
+    "renewPlan": "Renew Plan",
+    "upgradeTo": "Upgrade to {plan}",
+    "billingHistory": "Billing & Upgrade Requests",
+    "noOrdersYet": "No upgrade or renewal requests submitted yet.",
+    "gracePeriodNotice": "Your subscription expired. You have {n} day(s) in grace period before read-only mode.",
+    "readOnlyBanner": "Subscription Expired (Read-Only Mode): Creating or editing records is paused until renewal.",
+    "suspendedBanner": "Account Suspended: Please contact support.",
+    "submitPaymentRequest": "Submit Payment Request",
+    "teacherAccounts": "Teacher Accounts",
+    "guardianAccounts": "Guardian Accounts",
+    "academicClasses": "Academic Classes",
+    "examsQuota": "Exams"
   },
   "guardianNav": {
     "home": "Home",
