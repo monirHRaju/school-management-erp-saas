@@ -1,6 +1,7 @@
 const express = require('express');
 const authMiddleware = require('../middleware/auth');
 const requireRole = require('../middleware/requireRole');
+const { requireActiveTenant } = require('../middleware/planGate');
 const cloudinary = require('../utils/cloudinary');
 
 const router = express.Router();
@@ -8,6 +9,7 @@ const router = express.Router();
 const MAX_PHOTO_SIZE = 200 * 1024; // 200 KB
 
 router.use(authMiddleware);
+router.use(requireActiveTenant());
 router.use(requireRole('admin', 'staff'));
 
 // POST /api/students/photo - upload student photo and return URL

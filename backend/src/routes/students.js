@@ -12,11 +12,19 @@ const authMiddleware = require('../middleware/auth');
 const requireRole = require('../middleware/requireRole');
 const { findOrCreateGuardian, linkStudent, unlinkStudent } = require('../services/guardianService');
 
-const { checkStudentLimit, checkGuardianLimit } = require('../middleware/planGate');
+const {
+  requireActiveTenant,
+  requireFeature,
+  checkQuota,
+  checkStudentLimit,
+  checkGuardianLimit,
+  hasFeature,
+} = require('../middleware/planGate');
 
 const router = express.Router();
 
 router.use(authMiddleware);
+router.use(requireActiveTenant());
 
 const STUDENT_ID_REGEX = /^\d{6}$/;
 const PHONE_REGEX = /^\d{11}$/;
@@ -95,7 +103,7 @@ router.get('/', requireRole('admin', 'staff', 'accountant', 'teacher'), async (r
 });
 
 // POST /api/students/bulk — batch import (must be before /:id)
-router.post('/bulk', requireRole('admin', 'staff'), async (req, res) => {
+router.post('/bulk', requireRole('admin', 'staff'), requireFeature('bulkStudentImport'), async (req, res) => {
   try {
     const { defaults = {}, students: rows } = req.body;
     if (!Array.isArray(rows) || rows.length === 0) {
@@ -105,9 +113,24 @@ router.post('/bulk', requireRole('admin', 'staff'), async (req, res) => {
       return res.status(400).json({ success: false, error: 'Maximum 500 students per import' });
     }
 
+    const importCap = await checkQuota(req.schoolId, 'bulkImportRows', rows.length);
+    if (!importCap.allowed) {
+      return res.status(403).json({
+        success: false,
+        code: importCap.code,
+        metric: importCap.metric,
+        error: importCap.error,
+      });
+    }
+
     const limitCheck = await checkStudentLimit(req.schoolId, rows.length);
     if (!limitCheck.allowed) {
-      return res.status(403).json({ success: false, error: limitCheck.error });
+      return res.status(403).json({
+        success: false,
+        code: limitCheck.code,
+        metric: limitCheck.metric,
+        error: limitCheck.error,
+      });
     }
 
     const schoolId = new mongoose.Types.ObjectId(req.schoolId);
@@ -581,11 +604,20 @@ router.post('/', requireRole('admin', 'staff'), async (req, res) => {
       return res.status(403).json({ success: false, error: limitCheck.error });
     }
 
-    // Resolve studentId: caller-supplied (admin only) or auto-generate
+    // Resolve studentId: caller-supplied (admin only + requires customStudentId feature) or auto-generate
     let resolvedStudentId = (typeof studentId === 'string' && studentId.trim()) ? studentId.trim() : null;
     if (resolvedStudentId) {
       if (req.user.role !== 'admin') {
         return res.status(403).json({ success: false, error: 'Only admin can set a custom student ID' });
+      }
+      const canCustomId = await hasFeature(req.schoolId, 'customStudentId');
+      if (!canCustomId) {
+        return res.status(403).json({
+          success: false,
+          code: 'PLAN_FEATURE_REQUIRED',
+          feature: 'customStudentId',
+          error: 'Custom student IDs are not available on your current plan. Please upgrade.',
+        });
       }
       if (!STUDENT_ID_REGEX.test(resolvedStudentId)) {
         return res.status(400).json({ success: false, error: 'Student ID must be exactly 6 digits' });
@@ -847,7 +879,7 @@ router.patch('/:id', requireRole('admin', 'staff'), async (req, res) => {
 });
 
 // POST /api/students/:id/guardian — create or link a guardian account for this student.
-router.post('/:id/guardian', requireRole('admin', 'staff'), async (req, res) => {
+router.post('/:id/guardian', requireRole('admin', 'staff'), requireFeature('guardianAccess'), async (req, res) => {
   try {
     if (!mongoose.isValidObjectId(req.params.id)) {
       return res.status(400).json({ success: false, error: 'Invalid student id' });

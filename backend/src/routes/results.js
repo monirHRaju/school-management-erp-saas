@@ -9,6 +9,11 @@ const Student = require('../models/Student');
 const { calcGrade, DEFAULT_GRADES } = require('../utils/gradeCalc');
 const authMiddleware = require('../middleware/auth');
 const requireRole = require('../middleware/requireRole');
+const { requireActiveTenant, requireFeature } = require('../middleware/planGate');
+
+router.use(authMiddleware);
+router.use(requireActiveTenant());
+router.use(requireFeature('examsAndResults'));
 
 const canRead = requireRole('admin', 'staff', 'teacher');
 const canWrite = requireRole('admin', 'staff');
@@ -49,7 +54,7 @@ function assignTieAwareRanks(rows) {
 }
 
 // GET /api/results — list with filters
-router.get('/', authMiddleware, canRead, async (req, res) => {
+router.get('/', canRead, async (req, res) => {
   try {
     const { session, class: cls, section, exam_id, subject, student_id, grade } = req.query;
     const filter = { school_id: req.user.school_id };
@@ -79,7 +84,7 @@ router.get('/', authMiddleware, canRead, async (req, res) => {
 });
 
 // POST /api/results/entry — bulk upsert
-router.post('/entry', authMiddleware, canWrite, async (req, res) => {
+router.post('/entry', canWrite, async (req, res) => {
   try {
     const { exam_id, session, class: cls, section, subject, entries } = req.body;
     if (!exam_id || !subject || !Array.isArray(entries)) {
@@ -175,7 +180,7 @@ router.post('/entry', authMiddleware, canWrite, async (req, res) => {
 });
 
 // PATCH /api/results/:id — update single mark record
-router.patch('/:id', authMiddleware, canWrite, async (req, res) => {
+router.patch('/:id', canWrite, async (req, res) => {
   try {
     if (!mongoose.isValidObjectId(req.params.id)) {
       return sendError(res, 400, 'Invalid result id');
@@ -214,7 +219,7 @@ router.patch('/:id', authMiddleware, canWrite, async (req, res) => {
 });
 
 // DELETE /api/results/:id
-router.delete('/:id', authMiddleware, requireRole('admin'), async (req, res) => {
+router.delete('/:id', requireRole('admin'), async (req, res) => {
   try {
     if (!mongoose.isValidObjectId(req.params.id)) {
       return sendError(res, 400, 'Invalid result id');
@@ -228,7 +233,7 @@ router.delete('/:id', authMiddleware, requireRole('admin'), async (req, res) => 
 });
 
 // GET /api/results/tabulation?session=&class=&section=&exam_id=
-router.get('/tabulation', authMiddleware, canRead, async (req, res) => {
+router.get('/tabulation', canRead, async (req, res) => {
   try {
     const { session, class: cls, section, exam_id } = req.query;
     const filter = { school_id: req.user.school_id };
@@ -297,7 +302,7 @@ router.get('/tabulation', authMiddleware, canRead, async (req, res) => {
 });
 
 // GET /api/results/report/summary?session=&class=&section=&exam_id=
-router.get('/report/summary', authMiddleware, canRead, async (req, res) => {
+router.get('/report/summary', canRead, async (req, res) => {
   try {
     const { session, class: cls, section, exam_id } = req.query;
     const filter = { school_id: req.user.school_id };
@@ -345,7 +350,7 @@ router.get('/report/summary', authMiddleware, canRead, async (req, res) => {
 });
 
 // GET /api/results/report/exam-wise?session=&class=&section=&exam_id=
-router.get('/report/exam-wise', authMiddleware, canRead, async (req, res) => {
+router.get('/report/exam-wise', canRead, async (req, res) => {
   try {
     const { session, class: cls, section, exam_id } = req.query;
     const filter = { school_id: req.user.school_id };
@@ -383,7 +388,7 @@ router.get('/report/exam-wise', authMiddleware, canRead, async (req, res) => {
 });
 
 // GET /api/results/report/annual?session=&class=&section=
-router.get('/report/annual', authMiddleware, canRead, async (req, res) => {
+router.get('/report/annual', canRead, async (req, res) => {
   try {
     const { session, class: cls, section } = req.query;
     const filter = { school_id: req.user.school_id };
@@ -481,7 +486,7 @@ router.get('/report/annual', authMiddleware, canRead, async (req, res) => {
 });
 
 // GET /api/results/student/:studentId?session=&examId=
-router.get('/student/:studentId', authMiddleware, canRead, async (req, res) => {
+router.get('/student/:studentId', canRead, async (req, res) => {
   try {
     if (!mongoose.isValidObjectId(req.params.studentId)) {
       return sendError(res, 400, 'Invalid studentId');

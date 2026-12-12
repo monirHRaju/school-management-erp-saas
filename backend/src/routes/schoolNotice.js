@@ -7,9 +7,12 @@ const Student = require('../models/Student');
 const User = require('../models/User');
 const authMiddleware = require('../middleware/auth');
 const requireRole = require('../middleware/requireRole');
+const { requireActiveTenant, requireFeature } = require('../middleware/planGate');
 
 const router = express.Router();
 router.use(authMiddleware);
+router.use(requireActiveTenant());
+router.use(requireFeature('schoolNotices'));
 
 // ── Helper: build visibility filter for current user ──────────────────────────
 function buildVisibilityFilter(req) {

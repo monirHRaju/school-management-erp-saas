@@ -4,10 +4,11 @@ const Income = require('../models/Income');
 const Transaction = require('../models/Transaction');
 const authMiddleware = require('../middleware/auth');
 const requireRole = require('../middleware/requireRole');
-const { requireFeature } = require('../middleware/planGate');
+const { requireActiveTenant, requireFeature } = require('../middleware/planGate');
 
 const router = express.Router();
 router.use(authMiddleware);
+router.use(requireActiveTenant());
 router.use(requireRole('admin', 'accountant'));
 
 const EXPENSE_CATEGORIES = [
@@ -392,7 +393,7 @@ router.put('/expense/:id', requireFeature('incomeExpenseTracking'), async (req, 
 });
 
 // DELETE /api/transactions/expense/:id — delete an expense
-router.delete('/expense/:id', async (req, res) => {
+router.delete('/expense/:id', requireFeature('incomeExpenseTracking'), async (req, res) => {
   try {
     const schoolId = new mongoose.Types.ObjectId(req.schoolId);
     const { id } = req.params;
@@ -540,7 +541,7 @@ router.put('/income/:id', requireFeature('incomeExpenseTracking'), async (req, r
 });
 
 // DELETE /api/transactions/income/:id — delete a manual income entry
-router.delete('/income/:id', async (req, res) => {
+router.delete('/income/:id', requireFeature('incomeExpenseTracking'), async (req, res) => {
   try {
     const schoolId = new mongoose.Types.ObjectId(req.schoolId);
     const { id } = req.params;

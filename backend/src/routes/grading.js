@@ -4,9 +4,14 @@ const GradeScale = require('../models/GradeScale');
 const { DEFAULT_GRADES } = require('../utils/gradeCalc');
 const authMiddleware = require('../middleware/auth');
 const requireRole = require('../middleware/requireRole');
+const { requireActiveTenant, requireFeature } = require('../middleware/planGate');
+
+router.use(authMiddleware);
+router.use(requireActiveTenant());
+router.use(requireFeature('examsAndResults'));
 
 // GET /api/grading — return school's gradeScale, seed defaults if none
-router.get('/', authMiddleware, requireRole('admin', 'staff', 'teacher'), async (req, res) => {
+router.get('/', requireRole('admin', 'staff', 'teacher'), async (req, res) => {
   try {
     let scale = await GradeScale.findOne({ school_id: req.user.school_id });
     if (!scale) {
@@ -22,7 +27,7 @@ router.get('/', authMiddleware, requireRole('admin', 'staff', 'teacher'), async 
 });
 
 // PUT /api/grading — replace grades array
-router.put('/', authMiddleware, requireRole('admin'), async (req, res) => {
+router.put('/', requireRole('admin'), async (req, res) => {
   try {
     const { grades } = req.body;
     if (!Array.isArray(grades) || grades.length === 0) {

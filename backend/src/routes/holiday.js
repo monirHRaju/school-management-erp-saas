@@ -2,10 +2,12 @@ const express = require('express');
 const mongoose = require('mongoose');
 const authMiddleware = require('../middleware/auth');
 const requireRole = require('../middleware/requireRole');
+const { requireActiveTenant } = require('../middleware/planGate');
 const Holiday = require('../models/Holiday');
 
 const router = express.Router();
 router.use(authMiddleware);
+router.use(requireActiveTenant());
 
 // GET /api/holidays?month=YYYY-MM  (returns all holidays for that month)
 // GET /api/holidays?year=YYYY      (returns all holidays for that year)

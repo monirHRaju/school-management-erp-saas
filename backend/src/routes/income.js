@@ -3,9 +3,11 @@ const mongoose = require('mongoose');
 const Income = require('../models/Income');
 const authMiddleware = require('../middleware/auth');
 const requireRole = require('../middleware/requireRole');
+const { requireActiveTenant } = require('../middleware/planGate');
 
 const router = express.Router();
 router.use(authMiddleware);
+router.use(requireActiveTenant());
 router.use(requireRole('admin', 'staff', 'accountant'));
 
 const { INCOME_CATEGORIES } = require('../models/Income');

@@ -9,9 +9,11 @@ const Fee = require('../models/Fee');
 const School = require('../models/School');
 
 const requireRole = require('../middleware/requireRole');
+const { requireActiveTenant, requireFeature } = require('../middleware/planGate');
 
 const router = express.Router();
 router.use(authMiddleware);
+router.use(requireActiveTenant());
 router.use(requireRole('admin'));
 
 // ─── GET /api/sms/balance — check this school's SMS credit balance ───────────
@@ -75,7 +77,7 @@ router.get('/logs', async (req, res) => {
 });
 
 // ─── POST /api/sms/send — manual SMS to a phone number ───────────────────────
-router.post('/send', async (req, res) => {
+router.post('/send', requireFeature('smsNotifications'), async (req, res) => {
   try {
     const schoolId = new mongoose.Types.ObjectId(req.schoolId);
     if (!(await canSendSMS(req.schoolId))) {
@@ -121,7 +123,7 @@ router.post('/send', async (req, res) => {
 });
 
 // ─── POST /api/sms/send-due-reminders — send fee due SMS to all unpaid students ──
-router.post('/send-due-reminders', async (req, res) => {
+router.post('/send-due-reminders', requireFeature('smsNotifications'), async (req, res) => {
   try {
     const schoolId = new mongoose.Types.ObjectId(req.schoolId);
     if (!(await canSendSMS(req.schoolId))) {
@@ -157,7 +159,7 @@ router.post('/send-due-reminders', async (req, res) => {
 });
 
 // ─── POST /api/sms/resend/:id — resend an SMS from history ───────────────────
-router.post('/resend/:id', async (req, res) => {
+router.post('/resend/:id', requireFeature('smsNotifications'), async (req, res) => {
   try {
     const schoolId = new mongoose.Types.ObjectId(req.schoolId);
     if (!(await canSendSMS(req.schoolId))) {

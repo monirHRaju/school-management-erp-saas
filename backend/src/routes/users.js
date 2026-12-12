@@ -6,10 +6,11 @@ const User = require('../models/User');
 const authMiddleware = require('../middleware/auth');
 const requireRole = require('../middleware/requireRole');
 const { findOrCreateGuardian } = require('../services/guardianService');
-const { checkStaffLimit, checkTeacherLimit, checkGuardianLimit, hasFeature } = require('../middleware/planGate');
+const { requireActiveTenant, checkStaffLimit, checkTeacherLimit, checkGuardianLimit, hasFeature } = require('../middleware/planGate');
 
 const router = express.Router();
 router.use(authMiddleware);
+router.use(requireActiveTenant());
 router.use(requireRole('admin'));
 
 // ── GET /api/users — list school users with optional role filter ──────────────
@@ -60,6 +61,19 @@ router.post('/', async (req, res) => {
           error: 'Teacher and accountant roles require a higher subscription plan. Please upgrade to add multiple role types.',
           code: 'PLAN_FEATURE_REQUIRED',
           feature: 'multipleRoles',
+        });
+      }
+    }
+
+    // Guardian role requires guardianAccess feature
+    if (role === 'guardian') {
+      const canGuardian = await hasFeature(req.schoolId, 'guardianAccess');
+      if (!canGuardian) {
+        return res.status(403).json({
+          success: false,
+          error: 'Guardian portal accounts are not available on your current plan. Please upgrade.',
+          code: 'PLAN_FEATURE_REQUIRED',
+          feature: 'guardianAccess',
         });
       }
     }
@@ -142,6 +156,12 @@ router.patch('/:id', async (req, res) => {
       return res.status(400).json({ success: false, error: 'Invalid user id' });
     }
 
+    const existing = await User.findOne({
+      _id: req.params.id,
+      school_id: new mongoose.Types.ObjectId(req.schoolId),
+    }).lean();
+    if (!existing) return res.status(404).json({ success: false, error: 'User not found' });
+
     const { name, email, phone, role, password, status, joiningDate } = req.body;
     const update = {};
 
@@ -151,6 +171,66 @@ router.patch('/:id', async (req, res) => {
     if (role && ['staff', 'accountant', 'guardian', 'teacher'].includes(role)) update.role = role;
     if (status && ['active', 'inactive'].includes(status)) update.status = status;
     if (joiningDate !== undefined) update.joiningDate = joiningDate ? new Date(joiningDate) : undefined;
+
+    // Enforce plan feature gates & quotas on role changes or reactivation
+    const nextRole = update.role || existing.role;
+    const nextStatus = update.status || existing.status || 'active';
+    const wasInactive = existing.status === 'inactive';
+    const roleChanged = nextRole !== existing.role;
+
+    if (roleChanged && ['teacher', 'accountant'].includes(nextRole)) {
+      const canUse = await hasFeature(req.schoolId, 'multipleRoles');
+      if (!canUse) {
+        return res.status(403).json({
+          success: false,
+          error: 'Teacher and accountant roles require a higher subscription plan. Please upgrade.',
+          code: 'PLAN_FEATURE_REQUIRED',
+          feature: 'multipleRoles',
+        });
+      }
+    }
+
+    if (roleChanged && nextRole === 'guardian') {
+      const canGuardian = await hasFeature(req.schoolId, 'guardianAccess');
+      if (!canGuardian) {
+        return res.status(403).json({
+          success: false,
+          error: 'Guardian portal accounts are not available on your current plan. Please upgrade.',
+          code: 'PLAN_FEATURE_REQUIRED',
+          feature: 'guardianAccess',
+        });
+      }
+    }
+
+    const STAFF_ROLES = ['admin', 'staff', 'accountant'];
+    const enteredNewBucket =
+      nextStatus !== 'inactive' && (
+        wasInactive ||
+        (roleChanged && (
+          (nextRole === 'guardian' && existing.role !== 'guardian') ||
+          (nextRole === 'teacher' && existing.role !== 'teacher') ||
+          (STAFF_ROLES.includes(nextRole) && !STAFF_ROLES.includes(existing.role))
+        ))
+      );
+
+    if (enteredNewBucket) {
+      let limitCheck;
+      if (nextRole === 'guardian') {
+        limitCheck = await checkGuardianLimit(req.schoolId);
+      } else if (nextRole === 'teacher') {
+        limitCheck = await checkTeacherLimit(req.schoolId);
+      } else {
+        limitCheck = await checkStaffLimit(req.schoolId);
+      }
+      if (!limitCheck.allowed) {
+        return res.status(403).json({
+          success: false,
+          code: limitCheck.code,
+          metric: limitCheck.metric,
+          error: limitCheck.error,
+        });
+      }
+    }
 
     // Password reset by admin
     if (password && password.length >= 4) {

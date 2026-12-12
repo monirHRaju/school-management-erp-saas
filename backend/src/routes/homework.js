@@ -6,9 +6,12 @@ const Homework = require('../models/Homework');
 const Student = require('../models/Student');
 const authMiddleware = require('../middleware/auth');
 const requireRole = require('../middleware/requireRole');
+const { requireActiveTenant, requireFeature } = require('../middleware/planGate');
 
 const router = express.Router();
 router.use(authMiddleware);
+router.use(requireActiveTenant());
+router.use(requireFeature('homeworkModule'));
 
 // ── GET / — list homework ─────────────────────────────────────────────────────
 router.get('/', async (req, res, next) => {
@@ -23,6 +26,22 @@ router.get('/', async (req, res, next) => {
     let filter = { school_id: schoolId };
 
     if (role === 'guardian') {
+      if (!req.entitlements?.features?.guardianAccess) {
+        return res.status(403).json({
+          success: false,
+          code: 'PLAN_FEATURE_REQUIRED',
+          feature: 'guardianAccess',
+          error: 'Guardian portal is not available on your school’s current plan.',
+        });
+      }
+      if (!req.entitlements?.effectiveSettings?.guardianShowHomework) {
+        return res.status(403).json({
+          success: false,
+          code: 'SETTING_DISABLED',
+          setting: 'guardianShowHomework',
+          error: 'Homework visibility for guardians is disabled by your school.',
+        });
+      }
       // Resolve guardian's children → collect class/section pairs
       const studentIds = req.user.student_ids || [];
       if (!studentIds.length) {

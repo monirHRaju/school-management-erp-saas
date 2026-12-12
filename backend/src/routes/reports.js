@@ -4,10 +4,12 @@ const Student = require('../models/Student');
 const Fee = require('../models/Fee');
 const authMiddleware = require('../middleware/auth');
 const requireRole = require('../middleware/requireRole');
+const { requireActiveTenant, requireFeature } = require('../middleware/planGate');
 
 const router = express.Router();
 
 router.use(authMiddleware);
+router.use(requireActiveTenant());
 
 const MAX_REPORT_ROWS = 5000;
 
@@ -15,6 +17,7 @@ const MAX_REPORT_ROWS = 5000;
 router.get(
   '/students',
   requireRole('admin', 'staff', 'accountant', 'teacher'),
+  requireFeature('exportReports'),
   async (req, res) => {
     try {
       const {

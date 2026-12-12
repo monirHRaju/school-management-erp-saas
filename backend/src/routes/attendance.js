@@ -2,12 +2,15 @@ const express = require('express');
 const mongoose = require('mongoose');
 const authMiddleware = require('../middleware/auth');
 const requireRole = require('../middleware/requireRole');
+const { requireActiveTenant } = require('../middleware/planGate');
 const Attendance = require('../models/Attendance');
 const Student = require('../models/Student');
 const AcademicConfig = require('../models/AcademicConfig');
 const { notifyAbsentStudents } = require('../services/notifications');
 
 const router = express.Router();
+router.use(authMiddleware);
+router.use(requireActiveTenant());
 
 const VALID_STATUSES = ['present', 'absent', 'late', 'leave'];
 const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
@@ -32,7 +35,7 @@ async function getWeeklyHolidayDayIndices(schoolId) {
 }
 
 // ─── POST /mark ── Bulk upsert attendance for a class on a date ──────────────
-router.post('/mark', authMiddleware, requireRole('admin', 'staff', 'teacher'), async (req, res) => {
+router.post('/mark', requireRole('admin', 'staff', 'teacher'), async (req, res) => {
   try {
     const schoolId = new mongoose.Types.ObjectId(req.schoolId);
     const { date, class: cls, section, shift, records } = req.body;
@@ -47,6 +50,22 @@ router.post('/mark', authMiddleware, requireRole('admin', 'staff', 'teacher'), a
     const dateObj = new Date(date.trim() + 'T00:00:00.000Z');
     if (isNaN(dateObj.getTime())) {
       return res.status(400).json({ success: false, error: 'Invalid date.' });
+    }
+
+    // Enforce plan-capped attendance edit window (days back from today)
+    const editWindowDays = req.entitlements?.effectiveSettings?.attendanceEditWindowDays;
+    if (editWindowDays != null && editWindowDays !== -1) {
+      const todayUtc = new Date();
+      todayUtc.setUTCHours(0, 0, 0, 0);
+      const diffDays = Math.floor((todayUtc.getTime() - dateObj.getTime()) / (24 * 60 * 60 * 1000));
+      if (diffDays > editWindowDays) {
+        return res.status(403).json({
+          success: false,
+          code: 'ATTENDANCE_WINDOW_EXCEEDED',
+          maxDays: editWindowDays,
+          error: `Attendance can only be modified within the last ${editWindowDays} day(s) on your current plan.`,
+        });
+      }
     }
 
     const uniqueStudentIds = [];
@@ -102,7 +121,7 @@ router.post('/mark', authMiddleware, requireRole('admin', 'staff', 'teacher'), a
 });
 
 // ─── GET /daily ── Get attendance for a class/date ───────────────────────────
-router.get('/daily', authMiddleware, requireRole('admin', 'staff', 'teacher'), async (req, res) => {
+router.get('/daily', requireRole('admin', 'staff', 'teacher'), async (req, res) => {
   try {
     const schoolId = new mongoose.Types.ObjectId(req.schoolId);
     const { date, class: cls, section, shift } = req.query;
@@ -165,7 +184,7 @@ router.get('/daily', authMiddleware, requireRole('admin', 'staff', 'teacher'), a
 });
 
 // ─── GET /monthly ── Monthly grid (student × days) ──────────────────────────
-router.get('/monthly', authMiddleware, requireRole('admin', 'staff', 'teacher'), async (req, res) => {
+router.get('/monthly', requireRole('admin', 'staff', 'teacher'), async (req, res) => {
   try {
     const schoolId = new mongoose.Types.ObjectId(req.schoolId);
     const { month, class: cls, section, shift } = req.query;
@@ -255,7 +274,7 @@ router.get('/monthly', authMiddleware, requireRole('admin', 'staff', 'teacher'),
 });
 
 // ─── GET /report ── Class Monthly Report (class-wise + school summary) ───────
-router.get('/report', authMiddleware, requireRole('admin', 'staff', 'teacher'), async (req, res) => {
+router.get('/report', requireRole('admin', 'staff', 'teacher'), async (req, res) => {
   try {
     const schoolId = new mongoose.Types.ObjectId(req.schoolId);
     const { month } = req.query;
@@ -341,7 +360,7 @@ router.get('/report', authMiddleware, requireRole('admin', 'staff', 'teacher'), 
 });
 
 // ─── GET /student-monthly ── Per-day records for one student in a month ──────
-router.get('/student-monthly', authMiddleware, requireRole('admin', 'staff', 'teacher'), async (req, res) => {
+router.get('/student-monthly', requireRole('admin', 'staff', 'teacher'), async (req, res) => {
   try {
     const schoolId = new mongoose.Types.ObjectId(req.schoolId);
     const { month, student_id, class: cls, section, shift, search } = req.query;
@@ -446,7 +465,7 @@ router.get('/student-monthly', authMiddleware, requireRole('admin', 'staff', 'te
 });
 
 // ─── GET /student-yearly ── Per-month totals for one student in a year ───────
-router.get('/student-yearly', authMiddleware, requireRole('admin', 'staff', 'teacher'), async (req, res) => {
+router.get('/student-yearly', requireRole('admin', 'staff', 'teacher'), async (req, res) => {
   try {
     const schoolId = new mongoose.Types.ObjectId(req.schoolId);
     const { year, student_id, class: cls, section, shift, search } = req.query;
@@ -554,7 +573,7 @@ router.get('/student-yearly', authMiddleware, requireRole('admin', 'staff', 'tea
 });
 
 // ─── DELETE /clear ── Remove all attendance records for a date/class ─────────
-router.delete('/clear', authMiddleware, requireRole('admin', 'staff', 'teacher'), async (req, res) => {
+router.delete('/clear', requireRole('admin', 'staff', 'teacher'), async (req, res) => {
   try {
     const schoolId = new mongoose.Types.ObjectId(req.schoolId);
     const { date, class: cls, section, shift } = req.query;

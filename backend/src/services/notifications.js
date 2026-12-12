@@ -53,9 +53,18 @@ async function logSMS(schoolId, type, recipients, message, result, to = '') {
   }
 }
 
+// ─── Helper: check if an automated SMS trigger setting is allowed & enabled ──
+async function isAutoSmsEnabled(schoolId, settingKey) {
+  const ent = await getTenantEntitlements(schoolId);
+  if (!ent) return false;
+  if (ent.isBlocked || ent.isReadOnly) return false;
+  return Boolean(ent.effectiveSettings?.[settingKey]);
+}
+
 // ─── Attendance: notify guardians of absent students ─────────────────────────
 async function notifyAbsentStudents(schoolId, absentStudentIds, date, className) {
   if (!absentStudentIds.length) return { sent: 0 };
+  if (!(await isAutoSmsEnabled(schoolId, 'autoSmsOnAbsent'))) return { sent: 0, skipped: 'setting' };
   if (!(await canSendSMS(schoolId))) return { sent: 0, skipped: 'plan' };
 
   const schoolObjId = new mongoose.Types.ObjectId(schoolId);
@@ -103,6 +112,7 @@ async function notifyAbsentStudents(schoolId, absentStudentIds, date, className)
 
 // ─── Fee: notify guardian when fee is generated ──────────────────────────────
 async function notifyFeeGenerated(schoolId, studentId, amount, month, description) {
+  if (!(await isAutoSmsEnabled(schoolId, 'autoSmsOnFeeGenerate'))) return { sent: 0, skipped: 'setting' };
   if (!(await canSendSMS(schoolId))) return { sent: 0 };
 
   const student = await Student.findOne({ _id: studentId, school_id: schoolId }).select('name guardianPhone guardianName class').lean();
@@ -149,6 +159,7 @@ async function notifyFeeDue(schoolId, studentId, amount, dueAmount, month, descr
 
 // ─── Payment: send payment confirmation ──────────────────────────────────────
 async function notifyPaymentReceived(schoolId, studentId, amount, trxId, feeCategory) {
+  if (!(await isAutoSmsEnabled(schoolId, 'autoSmsOnPayment'))) return { sent: 0, skipped: 'setting' };
   if (!(await canSendSMS(schoolId))) return { sent: 0 };
 
   const student = await Student.findOne({ _id: studentId, school_id: schoolId }).select('name guardianPhone guardianName class').lean();

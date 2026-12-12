@@ -5,9 +5,11 @@ const SmsOrder = require('../models/SmsOrder');
 const School = require('../models/School');
 
 const requireRole = require('../middleware/requireRole');
+const { requireActiveTenant, requireFeature } = require('../middleware/planGate');
 
 const router = express.Router();
 router.use(authMiddleware);
+router.use(requireActiveTenant());
 router.use(requireRole('admin'));
 
 const PRICE_PER_SMS = 0.35;
@@ -27,7 +29,7 @@ router.get('/pricing', (_req, res) => {
 });
 
 // ─── POST /create-manual ─────────────────────────────────────────────────────
-router.post('/create-manual', async (req, res) => {
+router.post('/create-manual', requireFeature('smsNotifications'), async (req, res) => {
   try {
     const schoolId = new mongoose.Types.ObjectId(req.schoolId);
     const { smsCount, sender_last4, trxid } = req.body;

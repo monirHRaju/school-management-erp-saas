@@ -9,9 +9,11 @@ const AcademicGroup = require('../models/AcademicGroup');
 const AcademicConfig = require('../models/AcademicConfig');
 const authMiddleware = require('../middleware/auth');
 const requireRole = require('../middleware/requireRole');
+const { requireActiveTenant, checkQuota } = require('../middleware/planGate');
 
 const router = express.Router();
 router.use(authMiddleware);
+router.use(requireActiveTenant());
 
 const READ_ROLES = ['admin', 'staff', 'accountant', 'teacher'];
 
@@ -118,6 +120,10 @@ router.post('/classes', requireRole('admin'), async (req, res) => {
   try {
     const { name, admissionFee, examFee, idCardFee, sessionFee, transcriptFee, tuitionFee, status } = req.body;
     if (!name?.trim()) return res.status(400).json({ success: false, error: 'Name is required' });
+    const quota = await checkQuota(req.schoolId, 'classes', 1);
+    if (!quota.allowed) {
+      return res.status(403).json({ success: false, code: quota.code, metric: quota.metric, error: quota.error });
+    }
     const doc = await AcademicClass.create({
       school_id: schoolObjId(req),
       name: name.trim(),

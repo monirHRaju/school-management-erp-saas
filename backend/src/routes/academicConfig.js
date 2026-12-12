@@ -9,10 +9,12 @@ const AcademicShift = require('../models/AcademicShift');
 const AcademicGroup = require('../models/AcademicGroup');
 const authMiddleware = require('../middleware/auth');
 const requireRole = require('../middleware/requireRole');
+const { requireActiveTenant } = require('../middleware/planGate');
 
 const router = express.Router();
 
 router.use(authMiddleware);
+router.use(requireActiveTenant());
 
 const DEFAULTS = {
   classes: ['Play', 'Nursery', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine', 'Ten'],

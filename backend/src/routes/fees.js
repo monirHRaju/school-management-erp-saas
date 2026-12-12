@@ -8,10 +8,12 @@ const Student = require('../models/Student');
 const authMiddleware = require('../middleware/auth');
 const requireRole = require('../middleware/requireRole');
 const { notifyFeeGenerated, notifyPaymentReceived } = require('../services/notifications');
-const { requireFeature } = require('../middleware/planGate');
+const { requireActiveTenant, requireFeature } = require('../middleware/planGate');
+const { getTenantEntitlements } = require('../services/entitlements');
 
 const router = express.Router();
 router.use(authMiddleware);
+router.use(requireActiveTenant());
 router.use(requireRole('admin', 'accountant', 'staff'));
 
 
@@ -499,6 +501,16 @@ async function collectSingleFeePayment({
     };
   }
 
+  const ent = await getTenantEntitlements(schoolId);
+  const effectiveSettings = ent?.effectiveSettings || {};
+  if (effectiveSettings.allowPartialPayments === false && (numAmount + numDiscount < currentDue)) {
+    return {
+      ok: false,
+      status: 400,
+      error: `Partial payments are disabled in school settings. Full due amount (${currentDue}) is required.`,
+    };
+  }
+
   const newPaid = paidBefore + numAmount;
   const newDiscount = discountBefore + numDiscount;
   const newDue = Math.max(0, totalFee - newPaid - newDiscount);
@@ -542,15 +554,17 @@ async function collectSingleFeePayment({
   });
 
   const category = fee.category || FEE_TYPE_TO_CATEGORY[fee.fee_type] || 'other';
-  await Income.create({
-    school_id: schoolId,
-    category,
-    amount: numAmount,
-    student_id: fee.student_id,
-    fee_id: fee._id,
-    date: paymentDate,
-    created_by: userId,
-  });
+  if (effectiveSettings.autoIncomeOnFeePayment !== false) {
+    await Income.create({
+      school_id: schoolId,
+      category,
+      amount: numAmount,
+      student_id: fee.student_id,
+      fee_id: fee._id,
+      date: paymentDate,
+      created_by: userId,
+    });
+  }
 
   const updatedFee = await Fee.findById(fee._id)
     .populate('student_id', populateFields)

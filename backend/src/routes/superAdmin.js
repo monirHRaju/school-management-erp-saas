@@ -7,6 +7,25 @@ const School = require('../models/School');
 const User = require('../models/User');
 const Student = require('../models/Student');
 const Fee = require('../models/Fee');
+const FeePayment = require('../models/FeePayment');
+const Income = require('../models/Income');
+const Transaction = require('../models/Transaction');
+const Attendance = require('../models/Attendance');
+const Exam = require('../models/Exam');
+const ExamResult = require('../models/ExamResult');
+const GradeScale = require('../models/GradeScale');
+const ResultSettings = require('../models/ResultSettings');
+const Homework = require('../models/Homework');
+const Holiday = require('../models/Holiday');
+const SchoolNotice = require('../models/SchoolNotice');
+const SmsLog = require('../models/SmsLog');
+const AcademicConfig = require('../models/AcademicConfig');
+const AcademicClass = require('../models/AcademicClass');
+const AcademicSession = require('../models/AcademicSession');
+const AcademicSection = require('../models/AcademicSection');
+const AcademicSubject = require('../models/AcademicSubject');
+const AcademicShift = require('../models/AcademicShift');
+const AcademicGroup = require('../models/AcademicGroup');
 const SubscriptionPlan = require('../models/SubscriptionPlan');
 const SmsOrder = require('../models/SmsOrder');
 const Notice = require('../models/Notice');
@@ -260,6 +279,27 @@ router.delete('/schools/:id', superAdminAuth, async (req, res) => {
       User.deleteMany({ school_id: sid }),
       Student.deleteMany({ school_id: sid }),
       Fee.deleteMany({ school_id: sid }),
+      FeePayment.deleteMany({ school_id: sid }),
+      Income.deleteMany({ school_id: sid }),
+      Transaction.deleteMany({ school_id: sid }),
+      Attendance.deleteMany({ school_id: sid }),
+      Exam.deleteMany({ school_id: sid }),
+      ExamResult.deleteMany({ school_id: sid }),
+      GradeScale.deleteMany({ school_id: sid }),
+      ResultSettings.deleteMany({ school_id: sid }),
+      Homework.deleteMany({ school_id: sid }),
+      Holiday.deleteMany({ school_id: sid }),
+      SchoolNotice.deleteMany({ school_id: sid }),
+      SmsLog.deleteMany({ school_id: sid }),
+      SmsOrder.deleteMany({ school_id: sid }),
+      AcademicConfig.deleteMany({ school_id: sid }),
+      AcademicClass.deleteMany({ school_id: sid }),
+      AcademicSession.deleteMany({ school_id: sid }),
+      AcademicSection.deleteMany({ school_id: sid }),
+      AcademicSubject.deleteMany({ school_id: sid }),
+      AcademicShift.deleteMany({ school_id: sid }),
+      AcademicGroup.deleteMany({ school_id: sid }),
+      Notice.deleteMany({ target: sid.toString() }),
       School.findByIdAndDelete(sid),
     ]);
     invalidateSchoolCache(sid);

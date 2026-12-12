@@ -4,6 +4,7 @@ const express = require('express');
 const mongoose = require('mongoose');
 const authMiddleware = require('../middleware/auth');
 const requireRole = require('../middleware/requireRole');
+const { requireActiveTenant, requireFeature } = require('../middleware/planGate');
 const Student = require('../models/Student');
 const Fee = require('../models/Fee');
 const Attendance = require('../models/Attendance');
@@ -15,7 +16,9 @@ const bcrypt = require('bcryptjs');
 
 const router = express.Router();
 router.use(authMiddleware);
+router.use(requireActiveTenant());
 router.use(requireRole('guardian'));
+router.use(requireFeature('guardianAccess'));
 
 // Helper: verify student belongs to this guardian
 function ownsStudent(req, studentId) {
@@ -63,6 +66,14 @@ router.get('/children/:studentId', async (req, res) => {
 // ── GET /api/guardian/children/:studentId/fees ─────────────────────────────────
 router.get('/children/:studentId/fees', async (req, res) => {
   try {
+    if (!req.entitlements?.effectiveSettings?.guardianShowFees) {
+      return res.status(403).json({
+        success: false,
+        code: 'SETTING_DISABLED',
+        setting: 'guardianShowFees',
+        error: 'Fee details are hidden for guardians by your school settings.',
+      });
+    }
     const { studentId } = req.params;
     if (!mongoose.isValidObjectId(studentId) || !ownsStudent(req, studentId)) {
       return res.status(403).json({ success: false, error: 'Forbidden' });
@@ -86,6 +97,14 @@ router.get('/children/:studentId/fees', async (req, res) => {
 // ── GET /api/guardian/children/:studentId/attendance ───────────────────────────
 router.get('/children/:studentId/attendance', async (req, res) => {
   try {
+    if (!req.entitlements?.effectiveSettings?.guardianShowAttendance) {
+      return res.status(403).json({
+        success: false,
+        code: 'SETTING_DISABLED',
+        setting: 'guardianShowAttendance',
+        error: 'Attendance details are hidden for guardians by your school settings.',
+      });
+    }
     const { studentId } = req.params;
     if (!mongoose.isValidObjectId(studentId) || !ownsStudent(req, studentId)) {
       return res.status(403).json({ success: false, error: 'Forbidden' });
@@ -150,6 +169,14 @@ router.get('/notices', async (req, res) => {
 // ── GET /api/guardian/payments — list all payments across guardian's children ─
 router.get('/payments', async (req, res) => {
   try {
+    if (!req.entitlements?.effectiveSettings?.guardianShowFees) {
+      return res.status(403).json({
+        success: false,
+        code: 'SETTING_DISABLED',
+        setting: 'guardianShowFees',
+        error: 'Payment details are hidden for guardians by your school settings.',
+      });
+    }
     const studentIds = (req.user.student_ids || []).map((id) => new mongoose.Types.ObjectId(id));
     if (studentIds.length === 0) return res.json({ success: true, data: [] });
 
@@ -209,6 +236,14 @@ router.get('/payments', async (req, res) => {
 // ── GET /api/guardian/payments/:id — fetch one payment with full invoice data ─
 router.get('/payments/:id', async (req, res) => {
   try {
+    if (!req.entitlements?.effectiveSettings?.guardianShowFees) {
+      return res.status(403).json({
+        success: false,
+        code: 'SETTING_DISABLED',
+        setting: 'guardianShowFees',
+        error: 'Payment invoices are hidden for guardians by your school settings.',
+      });
+    }
     if (!mongoose.isValidObjectId(req.params.id)) {
       return res.status(400).json({ success: false, error: 'Invalid payment id' });
     }

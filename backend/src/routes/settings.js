@@ -1,13 +1,16 @@
 'use strict';
 
 const express = require('express');
-const mongoose = require('mongoose');
 const School = require('../models/School');
 const authMiddleware = require('../middleware/auth');
 const requireRole = require('../middleware/requireRole');
+const { requireActiveTenant, requireFeature, hasFeature } = require('../middleware/planGate');
+const { getTenantEntitlements, invalidateSchoolCache } = require('../services/entitlements');
+const { SETTING_DEFINITIONS, SETTING_KEYS } = require('../config/subscriptionConfig');
 
 const router = express.Router();
 router.use(authMiddleware);
+router.use(requireActiveTenant());
 
 // GET /api/settings — return school profile for current school
 router.get('/', async (req, res) => {
@@ -31,7 +34,25 @@ router.patch('/', requireRole('admin'), async (req, res) => {
     if (nameBn !== undefined) update.nameBn = nameBn ? nameBn.trim() : '';
     if (contact !== undefined) update.contact = contact ? contact.trim() : '';
     if (address !== undefined) update.address = address ? address.trim() : '';
-    if (logoUrl !== undefined) update.logoUrl = logoUrl ? logoUrl.trim() : '';
+
+    if (logoUrl !== undefined) {
+      const nextLogo = logoUrl ? logoUrl.trim() : '';
+      if (nextLogo) {
+        const current = await School.findById(req.schoolId).select('logoUrl').lean();
+        if (!current || current.logoUrl !== nextLogo) {
+          const canBrand = await hasFeature(req.schoolId, 'customBranding');
+          if (!canBrand) {
+            return res.status(403).json({
+              success: false,
+              code: 'PLAN_FEATURE_REQUIRED',
+              feature: 'customBranding',
+              error: 'Custom school logo & branding requires a higher subscription plan. Please upgrade.',
+            });
+          }
+        }
+      }
+      update.logoUrl = nextLogo;
+    }
 
     const school = await School.findByIdAndUpdate(
       req.schoolId,
@@ -40,7 +61,142 @@ router.patch('/', requireRole('admin'), async (req, res) => {
     ).select('name nameBn slug contact address logoUrl').lean();
 
     if (!school) return res.status(404).json({ success: false, error: 'School not found' });
+    invalidateSchoolCache(req.schoolId);
     res.json({ success: true, data: school });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+// GET /api/settings/preferences — subscription-wise tenant operational settings (admin only)
+router.get('/preferences', requireRole('admin'), async (req, res) => {
+  try {
+    const [school, ent] = await Promise.all([
+      School.findById(req.schoolId).select('settings plan_slug').lean(),
+      getTenantEntitlements(req.schoolId),
+    ]);
+    if (!school || !ent) return res.status(404).json({ success: false, error: 'School not found' });
+
+    res.json({
+      success: true,
+      data: {
+        plan_slug: ent.plan_slug,
+        rawSettings: (school.settings && typeof school.settings === 'object') ? school.settings : {},
+        effectiveSettings: ent.effectiveSettings,
+        settingLocks: ent.settingLocks,
+        definitions: SETTING_DEFINITIONS,
+      },
+    });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+// PATCH /api/settings/preferences — update subscription-wise tenant settings with plan validation (admin only)
+router.patch('/preferences', requireRole('admin'), async (req, res) => {
+  try {
+    const body = req.body || {};
+    const ent = await getTenantEntitlements(req.schoolId);
+    if (!ent) return res.status(404).json({ success: false, error: 'School not found' });
+
+    const school = await School.findById(req.schoolId).select('settings').lean();
+    if (!school) return res.status(404).json({ success: false, error: 'School not found' });
+
+    const nextSettings = {
+      ...((school.settings && typeof school.settings === 'object') ? school.settings : {}),
+    };
+
+    let updatedCount = 0;
+
+    for (const key of SETTING_KEYS) {
+      if (body[key] === undefined) continue;
+
+      const def = SETTING_DEFINITIONS[key];
+      const lock = ent.settingLocks[key] || { locked: false };
+      let val = body[key];
+
+      // Type coercion & validation
+      if (def.type === 'boolean') {
+        if (typeof val !== 'boolean') {
+          return res.status(400).json({ success: false, error: `${key} must be a boolean` });
+        }
+      } else if (def.type === 'number') {
+        const num = Number(val);
+        if (Number.isNaN(num)) {
+          return res.status(400).json({ success: false, error: `${key} must be a number` });
+        }
+        if (def.min !== undefined && num < def.min) {
+          return res.status(400).json({ success: false, error: `${key} must be at least ${def.min}` });
+        }
+        if (def.max !== undefined && num > def.max) {
+          return res.status(400).json({ success: false, error: `${key} must be at most ${def.max}` });
+        }
+        val = num;
+      } else if (def.type === 'string') {
+        val = String(val).trim();
+        if (def.enum && !def.enum.includes(val)) {
+          return res.status(400).json({
+            success: false,
+            error: `${key} must be one of: ${def.enum.join(', ')}`,
+          });
+        }
+        if (def.maxLength && val.length > def.maxLength) {
+          return res.status(400).json({
+            success: false,
+            error: `${key} must not exceed ${def.maxLength} characters`,
+          });
+        }
+      }
+
+      // Check feature lock: disallow enabling or customizing locked settings
+      if (lock.locked && val !== def.lockedValue) {
+        return res.status(403).json({
+          success: false,
+          code: 'PLAN_FEATURE_REQUIRED',
+          setting: key,
+          feature: lock.requiredFeatures?.[0] || null,
+          requiredFeatures: lock.requiredFeatures || [],
+          error: `Setting '${key}' is not available on your current plan. Please upgrade to enable it.`,
+        });
+      }
+
+      // Check plan numeric cap (e.g. attendanceEditWindowDays)
+      if (def.type === 'number' && lock.maxAllowed != null && lock.maxAllowed !== -1) {
+        if (val === -1 || val > lock.maxAllowed) {
+          return res.status(403).json({
+            success: false,
+            code: 'SETTING_CAP_EXCEEDED',
+            setting: key,
+            maxAllowed: lock.maxAllowed,
+            error: `Setting '${key}' cannot exceed ${lock.maxAllowed} on your current plan. Please upgrade for a higher limit.`,
+          });
+        }
+      }
+
+      nextSettings[key] = val;
+      updatedCount += 1;
+    }
+
+    if (updatedCount === 0) {
+      return res.status(400).json({ success: false, error: 'No valid setting keys provided' });
+    }
+
+    await School.findByIdAndUpdate(
+      req.schoolId,
+      { $set: { settings: nextSettings } },
+      { new: true }
+    );
+    invalidateSchoolCache(req.schoolId);
+
+    const freshEnt = await getTenantEntitlements(req.schoolId);
+    res.json({
+      success: true,
+      data: {
+        rawSettings: nextSettings,
+        effectiveSettings: freshEnt.effectiveSettings,
+        settingLocks: freshEnt.settingLocks,
+      },
+    });
   } catch (err) {
     res.status(500).json({ success: false, error: err.message });
   }
@@ -71,8 +227,8 @@ router.get('/categories', async (req, res) => {
   }
 });
 
-// PUT /api/settings/categories — update fee and expense categories (admin only)
-router.put('/categories', requireRole('admin'), async (req, res) => {
+// PUT /api/settings/categories — update fee and expense categories (admin only, plan-gated)
+router.put('/categories', requireRole('admin'), requireFeature('customFeeCategories'), async (req, res) => {
   try {
     const { feeCategories, expenseCategories } = req.body;
     const update = {};

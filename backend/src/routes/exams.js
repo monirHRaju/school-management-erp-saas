@@ -4,12 +4,17 @@ const router = express.Router();
 const Exam = require('../models/Exam');
 const authMiddleware = require('../middleware/auth');
 const requireRole = require('../middleware/requireRole');
+const { requireActiveTenant, requireFeature, checkQuota } = require('../middleware/planGate');
+
+router.use(authMiddleware);
+router.use(requireActiveTenant());
+router.use(requireFeature('examsAndResults'));
 
 const canRead = requireRole('admin', 'staff', 'teacher');
 const canWrite = requireRole('admin', 'staff');
 
 // GET /api/exams
-router.get('/', authMiddleware, canRead, async (req, res) => {
+router.get('/', canRead, async (req, res) => {
   try {
     const { session, class: cls, status, q } = req.query;
     const filter = { school_id: req.user.school_id };
@@ -26,11 +31,21 @@ router.get('/', authMiddleware, canRead, async (req, res) => {
 });
 
 // POST /api/exams
-router.post('/', authMiddleware, canWrite, async (req, res) => {
+router.post('/', canWrite, async (req, res) => {
   try {
     const { name, session, class: cls, term, examDate, status } = req.body;
     if (!name || !name.trim()) {
       return res.status(400).json({ success: false, message: 'Exam name is required' });
+    }
+    const quota = await checkQuota(req.schoolId, 'examsPerSession', 1);
+    if (!quota.allowed) {
+      return res.status(403).json({
+        success: false,
+        code: quota.code,
+        metric: quota.metric,
+        error: quota.error,
+        message: quota.error,
+      });
     }
     const exam = await Exam.create({
       school_id: req.user.school_id,
@@ -48,7 +63,7 @@ router.post('/', authMiddleware, canWrite, async (req, res) => {
 });
 
 // PATCH /api/exams/:id
-router.patch('/:id', authMiddleware, canWrite, async (req, res) => {
+router.patch('/:id', canWrite, async (req, res) => {
   try {
     if (!mongoose.isValidObjectId(req.params.id)) {
       return res.status(400).json({ success: false, message: 'Invalid exam id' });
@@ -71,7 +86,7 @@ router.patch('/:id', authMiddleware, canWrite, async (req, res) => {
 });
 
 // DELETE /api/exams/:id
-router.delete('/:id', authMiddleware, requireRole('admin'), async (req, res) => {
+router.delete('/:id', requireRole('admin'), async (req, res) => {
   try {
     if (!mongoose.isValidObjectId(req.params.id)) {
       return res.status(400).json({ success: false, message: 'Invalid exam id' });

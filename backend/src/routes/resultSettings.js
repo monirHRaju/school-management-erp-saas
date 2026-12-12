@@ -3,9 +3,14 @@ const router = express.Router();
 const ResultSettings = require('../models/ResultSettings');
 const authMiddleware = require('../middleware/auth');
 const requireRole = require('../middleware/requireRole');
+const { requireActiveTenant, requireFeature } = require('../middleware/planGate');
+
+router.use(authMiddleware);
+router.use(requireActiveTenant());
+router.use(requireFeature('examsAndResults'));
 
 // GET /api/result-settings
-router.get('/', authMiddleware, requireRole('admin', 'staff', 'teacher'), async (req, res) => {
+router.get('/', requireRole('admin', 'staff', 'teacher'), async (req, res) => {
   try {
     let settings = await ResultSettings.findOne({ school_id: req.user.school_id });
     if (!settings) {
@@ -18,7 +23,7 @@ router.get('/', authMiddleware, requireRole('admin', 'staff', 'teacher'), async 
 });
 
 // PUT /api/result-settings
-router.put('/', authMiddleware, requireRole('admin'), async (req, res) => {
+router.put('/', requireRole('admin'), async (req, res) => {
   try {
     const {
       finalResultMethod,
