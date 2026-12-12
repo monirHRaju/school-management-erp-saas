@@ -12,6 +12,7 @@ const mongoose = require('mongoose');
 const app = require('../src/app');
 const SubscriptionPlan = require('../src/models/SubscriptionPlan');
 const School = require('../src/models/School');
+const { invalidateAllCaches, invalidateSchoolCache } = require('../src/services/entitlements');
 
 let server = null;
 let baseUrl = '';
@@ -48,6 +49,7 @@ async function setupTestEnvironment() {
     await mongoose.connect(testUri);
   }
   await clearTestDatabase();
+  invalidateAllCaches();
 
   // Seed a Pro plan with all features enabled for testing gated routes
   await SubscriptionPlan.findOneAndUpdate(
@@ -56,16 +58,50 @@ async function setupTestEnvironment() {
       name: 'Pro Plan',
       slug: 'pro',
       price: 999,
+      pricing: { monthly: 999, yearly: 9990, currency: 'BDT' },
+      gracePeriodDays: 7,
       maxStudents: -1,
       maxAdmins: -1,
+      limits: {
+        maxStudents: -1,
+        maxStaff: -1,
+        maxTeachers: -1,
+        maxGuardians: -1,
+        maxClasses: -1,
+        maxExamsPerSession: -1,
+        maxBulkImportRows: -1,
+        maxPhotoUploadsMb: -1,
+        maxMonthlySmsSends: -1,
+      },
       features: {
         bulkFeeGeneration: true,
         smsNotifications: false,
+        autoSmsAlerts: false,
         incomeExpenseTracking: true,
+        customFeeCategories: true,
+        examsAndResults: true,
+        homeworkModule: true,
+        schoolNotices: true,
+        admitCardsAndIds: true,
         multipleRoles: true,
         guardianAccess: true,
         exportReports: true,
+        bulkStudentImport: true,
         autoIncomeTracking: true,
+        customBranding: true,
+        customStudentId: true,
+      },
+      settingDefaults: {
+        autoSmsOnAbsent: false,
+        autoSmsOnFeeGenerate: false,
+        autoSmsOnPayment: false,
+        guardianShowFees: true,
+        guardianShowAttendance: true,
+        guardianShowResults: true,
+        guardianShowHomework: true,
+        invoiceShowLogo: true,
+        allowPartialPayments: true,
+        attendanceEditWindowDays: -1,
       },
     },
     { upsert: true }
@@ -77,16 +113,50 @@ async function setupTestEnvironment() {
       name: 'Free Plan',
       slug: 'free',
       price: 0,
+      pricing: { monthly: 0, yearly: 0, currency: 'BDT' },
+      gracePeriodDays: 7,
       maxStudents: 50,
       maxAdmins: 2,
+      limits: {
+        maxStudents: 50,
+        maxStaff: 2,
+        maxTeachers: 0,
+        maxGuardians: 50,
+        maxClasses: 8,
+        maxExamsPerSession: 2,
+        maxBulkImportRows: 0,
+        maxPhotoUploadsMb: 25,
+        maxMonthlySmsSends: 0,
+      },
       features: {
         bulkFeeGeneration: true,
         smsNotifications: false,
+        autoSmsAlerts: false,
         incomeExpenseTracking: true,
+        customFeeCategories: false,
+        examsAndResults: false,
+        homeworkModule: false,
+        schoolNotices: false,
+        admitCardsAndIds: false,
         multipleRoles: true,
         guardianAccess: false,
         exportReports: false,
+        bulkStudentImport: false,
         autoIncomeTracking: true,
+        customBranding: false,
+        customStudentId: false,
+      },
+      settingDefaults: {
+        autoSmsOnAbsent: false,
+        autoSmsOnFeeGenerate: false,
+        autoSmsOnPayment: false,
+        guardianShowFees: false,
+        guardianShowAttendance: false,
+        guardianShowResults: false,
+        guardianShowHomework: false,
+        invoiceShowLogo: false,
+        allowPartialPayments: true,
+        attendanceEditWindowDays: 3,
       },
     },
     { upsert: true }
@@ -151,6 +221,7 @@ async function createTestSchoolAndAdmin(label = 'School') {
 
   // Ensure school is on 'pro' plan so all features work
   await School.findByIdAndUpdate(schoolId, { $set: { plan_slug: 'pro' } });
+  invalidateSchoolCache(schoolId);
 
   return { token, schoolId, user: reg.body.data.user, school: reg.body.data.school };
 }

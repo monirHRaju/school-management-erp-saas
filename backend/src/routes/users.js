@@ -6,7 +6,7 @@ const User = require('../models/User');
 const authMiddleware = require('../middleware/auth');
 const requireRole = require('../middleware/requireRole');
 const { findOrCreateGuardian } = require('../services/guardianService');
-const { checkStaffLimit, checkGuardianLimit, hasFeature } = require('../middleware/planGate');
+const { checkStaffLimit, checkTeacherLimit, checkGuardianLimit, hasFeature } = require('../middleware/planGate');
 
 const router = express.Router();
 router.use(authMiddleware);
@@ -64,17 +64,22 @@ router.post('/', async (req, res) => {
       }
     }
 
-    // Guardians are capped at the student limit (independent of staff limit)
+    // Guardians, teachers, and staff each have their own quota buckets
     if (role === 'guardian') {
       const limitCheck = await checkGuardianLimit(req.schoolId);
       if (!limitCheck.allowed) {
-        return res.status(403).json({ success: false, error: limitCheck.error });
+        return res.status(403).json({ success: false, error: limitCheck.error, code: limitCheck.code });
+      }
+    } else if (role === 'teacher') {
+      const limitCheck = await checkTeacherLimit(req.schoolId);
+      if (!limitCheck.allowed) {
+        return res.status(403).json({ success: false, error: limitCheck.error, code: limitCheck.code });
       }
     } else {
-      // Non-guardian roles count against the staff limit
+      // Admin / Staff / Accountant count against the staff limit
       const limitCheck = await checkStaffLimit(req.schoolId);
       if (!limitCheck.allowed) {
-        return res.status(403).json({ success: false, error: limitCheck.error });
+        return res.status(403).json({ success: false, error: limitCheck.error, code: limitCheck.code });
       }
     }
 

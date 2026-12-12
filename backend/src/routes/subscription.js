@@ -1,42 +1,80 @@
+'use strict';
+
 const express = require('express');
 const authMiddleware = require('../middleware/auth');
 const requireRole = require('../middleware/requireRole');
-const School = require('../models/School');
-const User = require('../models/User');
-const Student = require('../models/Student');
 const SubscriptionPlan = require('../models/SubscriptionPlan');
+const { getTenantEntitlements } = require('../services/entitlements');
 
 const router = express.Router();
 
-// Helper: get effective limits (custom_limits override plan defaults)
-function effectiveLimits(school, plan) {
-  return {
-    maxStudents: school.custom_limits?.maxStudents != null
-      ? school.custom_limits.maxStudents
-      : (plan?.maxStudents ?? 50),
-    maxAdmins: school.custom_limits?.maxAdmins != null
-      ? school.custom_limits.maxAdmins
-      : (plan?.maxAdmins ?? 1),
-  };
-}
+// GET /api/subscription/entitlements — resolved plan, features, limits, lifecycle & settings for ANY authenticated role
+router.get('/entitlements', authMiddleware, async (req, res) => {
+  try {
+    const includeUsage = req.query.includeUsage === 'true' && req.user.role === 'admin';
+    const ent = await getTenantEntitlements(req.schoolId, { includeUsage });
+    if (!ent) return res.status(404).json({ success: false, error: 'School not found' });
 
-// GET /api/subscription/plan — current plan info + features
+    res.json({
+      success: true,
+      data: {
+        plan_slug: ent.plan_slug,
+        plan_name: ent.plan?.name || ent.plan_slug,
+        billing_cycle: ent.billing_cycle,
+        status: ent.status,
+        isSuspended: ent.isSuspended,
+        isExpired: ent.isExpired,
+        isInGracePeriod: ent.isInGracePeriod,
+        isReadOnly: ent.isReadOnly,
+        daysLeft: ent.daysLeft,
+        graceDaysLeft: ent.graceDaysLeft,
+        subscription_expiry: ent.subscription_expiry,
+        grace_period_ends_at: ent.grace_period_ends_at,
+        suspensionReason: ent.suspensionReason,
+        limits: ent.limits,
+        overriddenLimits: ent.overriddenLimits,
+        features: ent.features,
+        overriddenFeatures: ent.overriddenFeatures,
+        effectiveSettings: ent.effectiveSettings,
+        settingLocks: ent.settingLocks,
+        ...(includeUsage ? { usage: ent.usage } : {}),
+      },
+    });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+// GET /api/subscription/plan — current plan info, effective limits, features, lifecycle (admin only)
 router.get('/plan', authMiddleware, requireRole('admin'), async (req, res) => {
   try {
-    const school = await School.findById(req.schoolId).lean();
-    if (!school) return res.status(404).json({ success: false, error: 'School not found' });
-
-    const plan = await SubscriptionPlan.findOne({ slug: school.plan_slug || 'free' }).lean();
-    const limits = effectiveLimits(school, plan);
+    const ent = await getTenantEntitlements(req.schoolId);
+    if (!ent) return res.status(404).json({ success: false, error: 'School not found' });
 
     res.json({
       success: true,
       data: {
-        plan,
-        plan_slug: school.plan_slug || 'free',
-        subscription_expiry: school.subscription_expiry,
-        custom_limits: school.custom_limits,
-        effective_limits: limits,
+        plan: ent.plan,
+        plan_slug: ent.plan_slug,
+        billing_cycle: ent.billing_cycle,
+        status: ent.status,
+        isSuspended: ent.isSuspended,
+        isExpired: ent.isExpired,
+        isInGracePeriod: ent.isInGracePeriod,
+        isReadOnly: ent.isReadOnly,
+        daysLeft: ent.daysLeft,
+        graceDaysLeft: ent.graceDaysLeft,
+        subscription_started_at: ent.subscription_started_at,
+        subscription_expiry: ent.subscription_expiry,
+        grace_period_ends_at: ent.grace_period_ends_at,
+        custom_limits: ent.custom_limits,
+        effective_limits: ent.limits,
+        overridden_limits: ent.overriddenLimits,
+        custom_features: ent.custom_features,
+        effective_features: ent.features,
+        overridden_features: ent.overriddenFeatures,
+        effective_settings: ent.effectiveSettings,
+        setting_locks: ent.settingLocks,
       },
     });
   } catch (err) {
@@ -44,34 +82,30 @@ router.get('/plan', authMiddleware, requireRole('admin'), async (req, res) => {
   }
 });
 
-// GET /api/subscription/usage — usage stats for current school
+// GET /api/subscription/usage — consistent usage stats matching enforcement rules (admin only)
 router.get('/usage', authMiddleware, requireRole('admin'), async (req, res) => {
   try {
-    const school = await School.findById(req.schoolId).lean();
-    const plan = await SubscriptionPlan.findOne({ slug: school?.plan_slug || 'free' }).lean();
-    const limits = effectiveLimits(school, plan);
-
-    const [studentCount, adminCount] = await Promise.all([
-      Student.countDocuments({ school_id: req.schoolId }),
-      User.countDocuments({ school_id: req.schoolId }),
-    ]);
+    const ent = await getTenantEntitlements(req.schoolId, { includeUsage: true });
+    if (!ent) return res.status(404).json({ success: false, error: 'School not found' });
 
     res.json({
       success: true,
-      data: {
-        students: { used: studentCount, max: limits.maxStudents, unlimited: limits.maxStudents === -1 },
-        admins:   { used: adminCount,   max: limits.maxAdmins,   unlimited: limits.maxAdmins === -1   },
-      },
+      data: ent.usage,
     });
   } catch (err) {
     res.status(500).json({ success: false, error: err.message });
   }
 });
 
-// GET /api/subscription/plans — all active plans (for upgrade comparison)
+// GET /api/subscription/plans — all active public plans (for upgrade comparison)
 router.get('/plans', authMiddleware, requireRole('admin'), async (req, res) => {
   try {
-    const plans = await SubscriptionPlan.find({ isActive: true }).sort({ order: 1 }).lean();
+    const plans = await SubscriptionPlan.find({
+      isActive: true,
+      isPublic: { $ne: false },
+    })
+      .sort({ order: 1 })
+      .lean();
     res.json({ success: true, data: plans });
   } catch (err) {
     res.status(500).json({ success: false, error: err.message });

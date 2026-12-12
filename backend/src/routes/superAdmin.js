@@ -11,6 +11,8 @@ const SubscriptionPlan = require('../models/SubscriptionPlan');
 const SmsOrder = require('../models/SmsOrder');
 const Notice = require('../models/Notice');
 const superAdminAuth = require('../middleware/superAdminAuth');
+const { invalidateSchoolCache, invalidateAllCaches } = require('../services/entitlements');
+const { LIMIT_KEYS } = require('../config/subscriptionConfig');
 
 const router = express.Router();
 
@@ -55,10 +57,16 @@ router.get('/stats', superAdminAuth, async (req, res) => {
     ]);
 
     const now = new Date();
-    const planBreakdown = await School.aggregate([
-      { $group: { _id: '$subscription_plan', count: { $sum: 1 } } },
+    const [planBreakdown, statusBreakdown] = await Promise.all([
+      School.aggregate([
+        { $group: { _id: { $ifNull: ['$plan_slug', 'free'] }, count: { $sum: 1 } } },
+      ]),
+      School.aggregate([
+        { $group: { _id: { $ifNull: ['$subscription_status', 'active'] }, count: { $sum: 1 } } },
+      ]),
     ]);
     const planMap = Object.fromEntries(planBreakdown.map((p) => [p._id, p.count]));
+    const statusMap = Object.fromEntries(statusBreakdown.map((s) => [s._id, s.count]));
 
     // Recently registered schools (last 30 days)
     const thirtyDaysAgo = new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000);
@@ -72,6 +80,7 @@ router.get('/stats', superAdminAuth, async (req, res) => {
         totalUsers,
         newSchoolsLast30Days: newSchools,
         planBreakdown: planMap,
+        statusBreakdown: statusMap,
       },
     });
   } catch (err) {
@@ -167,6 +176,7 @@ router.put('/schools/:id', superAdminAuth, async (req, res) => {
 
     const school = await School.findByIdAndUpdate(req.params.id, update, { new: true, runValidators: true });
     if (!school) return res.status(404).json({ success: false, error: 'School not found' });
+    invalidateSchoolCache(req.params.id);
     res.json({ success: true, data: school });
   } catch (err) {
     res.status(500).json({ success: false, error: err.message });
@@ -200,7 +210,7 @@ router.post('/schools/:id/reset-password', superAdminAuth, async (req, res) => {
 // POST /api/super-admin/schools — create a new school + admin user
 router.post('/schools', superAdminAuth, async (req, res) => {
   try {
-    const { schoolName, slug, contact, subscription_plan, subscription_expiry, adminName, adminEmail, adminPassword } = req.body;
+    const { schoolName, slug, contact, plan_slug, subscription_plan, subscription_expiry, adminName, adminEmail, adminPassword } = req.body;
     if (!schoolName || !slug || !adminName || !adminEmail || !adminPassword) {
       return res.status(400).json({ success: false, error: 'schoolName, slug, adminName, adminEmail, adminPassword required' });
     }
@@ -211,7 +221,9 @@ router.post('/schools', superAdminAuth, async (req, res) => {
       name: schoolName.trim(),
       slug: slug.trim().toLowerCase(),
       contact: contact?.trim(),
-      plan_slug: subscription_plan || 'free',
+      plan_slug: (plan_slug || subscription_plan || 'free').toLowerCase(),
+      subscription_status: 'active',
+      subscription_started_at: new Date(),
       subscription_expiry: subscription_expiry || undefined,
     });
 
@@ -250,6 +262,7 @@ router.delete('/schools/:id', superAdminAuth, async (req, res) => {
       Fee.deleteMany({ school_id: sid }),
       School.findByIdAndDelete(sid),
     ]);
+    invalidateSchoolCache(sid);
 
     res.json({ success: true, message: 'School and all associated data deleted' });
   } catch (err) {
@@ -294,15 +307,65 @@ router.get('/plans', superAdminAuth, async (req, res) => {
 // POST /api/super-admin/plans — create a plan
 router.post('/plans', superAdminAuth, async (req, res) => {
   try {
-    const { name, slug, price, currency, maxStudents, maxAdmins, features, isActive, order, mostPopular } = req.body;
+    const {
+      name,
+      slug,
+      description,
+      badgeText,
+      price,
+      currency,
+      pricing,
+      trialDays,
+      gracePeriodDays,
+      monthlyBonusSms,
+      maxStudents,
+      maxAdmins,
+      limits,
+      features,
+      settingDefaults,
+      isActive,
+      isPublic,
+      order,
+      mostPopular,
+    } = req.body;
     if (!name || !slug) {
       return res.status(400).json({ success: false, error: 'name and slug are required' });
     }
+    const monthlyPrice = pricing?.monthly ?? price ?? 0;
+    const resolvedCurrency = pricing?.currency || currency || 'BDT';
+    const resolvedMaxStudents = limits?.maxStudents ?? maxStudents ?? 50;
+    const resolvedMaxStaff = limits?.maxStaff ?? maxAdmins ?? 1;
+
     const plan = await SubscriptionPlan.create({
-      name, slug, price: price ?? 0, currency, maxStudents: maxStudents ?? 50,
-      maxAdmins: maxAdmins ?? 1, features, isActive: isActive ?? true, order: order ?? 0,
+      name,
+      slug,
+      description: description ?? '',
+      badgeText: badgeText ?? '',
+      price: monthlyPrice,
+      currency: resolvedCurrency,
+      pricing: {
+        monthly: monthlyPrice,
+        yearly: pricing?.yearly ?? monthlyPrice * 10,
+        currency: resolvedCurrency,
+      },
+      trialDays: trialDays ?? 0,
+      gracePeriodDays: gracePeriodDays ?? 7,
+      monthlyBonusSms: monthlyBonusSms ?? 0,
+      maxStudents: resolvedMaxStudents,
+      maxAdmins: resolvedMaxStaff,
+      limits: {
+        ...(limits || {}),
+        maxStudents: resolvedMaxStudents,
+        maxStaff: resolvedMaxStaff,
+      },
+      features,
+      settingDefaults,
+      isActive: isActive ?? true,
+      isPublic: isPublic ?? true,
+      order: order ?? 0,
       mostPopular: mostPopular ?? false,
     });
+    invalidateAllCaches();
     res.status(201).json({ success: true, data: plan });
   } catch (err) {
     if (err.code === 11000) return res.status(400).json({ success: false, error: 'Plan slug already exists' });
@@ -313,20 +376,79 @@ router.post('/plans', superAdminAuth, async (req, res) => {
 // PUT /api/super-admin/plans/:id — update a plan
 router.put('/plans/:id', superAdminAuth, async (req, res) => {
   try {
-    const { name, price, currency, maxStudents, maxAdmins, features, isActive, order, mostPopular } = req.body;
-    const update = {};
-    if (name !== undefined) update.name = name;
-    if (price !== undefined) update.price = price;
-    if (currency !== undefined) update.currency = currency;
-    if (maxStudents !== undefined) update.maxStudents = maxStudents;
-    if (maxAdmins !== undefined) update.maxAdmins = maxAdmins;
-    if (features !== undefined) update.features = features;
-    if (isActive !== undefined) update.isActive = isActive;
-    if (order !== undefined) update.order = order;
-    if (mostPopular !== undefined) update.mostPopular = mostPopular;
+    const {
+      name,
+      description,
+      badgeText,
+      price,
+      currency,
+      pricing,
+      trialDays,
+      gracePeriodDays,
+      monthlyBonusSms,
+      maxStudents,
+      maxAdmins,
+      limits,
+      features,
+      settingDefaults,
+      isActive,
+      isPublic,
+      order,
+      mostPopular,
+    } = req.body;
+    const existing = await SubscriptionPlan.findById(req.params.id);
+    if (!existing) return res.status(404).json({ success: false, error: 'Plan not found' });
 
-    const plan = await SubscriptionPlan.findByIdAndUpdate(req.params.id, update, { new: true, runValidators: true });
-    if (!plan) return res.status(404).json({ success: false, error: 'Plan not found' });
+    if (name !== undefined) existing.name = name;
+    if (description !== undefined) existing.description = description;
+    if (badgeText !== undefined) existing.badgeText = badgeText;
+    if (trialDays !== undefined) existing.trialDays = Number(trialDays);
+    if (gracePeriodDays !== undefined) existing.gracePeriodDays = Number(gracePeriodDays);
+    if (monthlyBonusSms !== undefined) existing.monthlyBonusSms = Number(monthlyBonusSms);
+    if (isActive !== undefined) existing.isActive = isActive;
+    if (isPublic !== undefined) existing.isPublic = isPublic;
+    if (order !== undefined) existing.order = Number(order);
+    if (mostPopular !== undefined) existing.mostPopular = mostPopular;
+
+    if (pricing !== undefined) {
+      existing.pricing = { ...(existing.pricing?.toObject?.() || existing.pricing || {}), ...pricing };
+      if (pricing.monthly !== undefined) existing.price = Number(pricing.monthly);
+      if (pricing.currency !== undefined) existing.currency = pricing.currency;
+    } else {
+      if (price !== undefined) {
+        existing.price = Number(price);
+        existing.pricing.monthly = Number(price);
+      }
+      if (currency !== undefined) {
+        existing.currency = currency;
+        existing.pricing.currency = currency;
+      }
+    }
+
+    if (limits !== undefined) {
+      existing.limits = { ...(existing.limits?.toObject?.() || existing.limits || {}), ...limits };
+      if (limits.maxStudents !== undefined) existing.maxStudents = Number(limits.maxStudents);
+      if (limits.maxStaff !== undefined) existing.maxAdmins = Number(limits.maxStaff);
+    } else {
+      if (maxStudents !== undefined) {
+        existing.maxStudents = Number(maxStudents);
+        existing.limits.maxStudents = Number(maxStudents);
+      }
+      if (maxAdmins !== undefined) {
+        existing.maxAdmins = Number(maxAdmins);
+        existing.limits.maxStaff = Number(maxAdmins);
+      }
+    }
+
+    if (features !== undefined) {
+      existing.features = { ...(existing.features?.toObject?.() || existing.features || {}), ...features };
+    }
+    if (settingDefaults !== undefined) {
+      existing.settingDefaults = { ...(existing.settingDefaults?.toObject?.() || existing.settingDefaults || {}), ...settingDefaults };
+    }
+
+    const plan = await existing.save();
+    invalidateAllCaches();
     res.json({ success: true, data: plan });
   } catch (err) {
     res.status(500).json({ success: false, error: err.message });
@@ -338,6 +460,7 @@ router.delete('/plans/:id', superAdminAuth, async (req, res) => {
   try {
     const plan = await SubscriptionPlan.findByIdAndDelete(req.params.id);
     if (!plan) return res.status(404).json({ success: false, error: 'Plan not found' });
+    invalidateAllCaches();
     res.json({ success: true, message: 'Plan deleted' });
   } catch (err) {
     res.status(500).json({ success: false, error: err.message });
@@ -347,18 +470,23 @@ router.delete('/plans/:id', superAdminAuth, async (req, res) => {
 // PUT /api/super-admin/schools/:id/plan — update school's subscription plan
 router.put('/schools/:id/plan', superAdminAuth, async (req, res) => {
   try {
-    const { plan_slug, subscription_expiry } = req.body;
+    const { plan_slug, subscription_expiry, billing_cycle, subscription_status, grace_period_ends_at } = req.body;
     if (!plan_slug) return res.status(400).json({ success: false, error: 'plan_slug required' });
 
-    const plan = await SubscriptionPlan.findOne({ slug: plan_slug });
+    const plan = await SubscriptionPlan.findOne({ slug: plan_slug.toLowerCase() });
     if (!plan) return res.status(404).json({ success: false, error: 'Plan not found' });
 
-    const school = await School.findByIdAndUpdate(
-      req.params.id,
-      { plan_slug, subscription_expiry: subscription_expiry || null },
-      { new: true }
-    );
+    const update = {
+      plan_slug: plan.slug,
+      subscription_expiry: subscription_expiry || null,
+    };
+    if (billing_cycle !== undefined) update.billing_cycle = billing_cycle;
+    if (subscription_status !== undefined) update.subscription_status = subscription_status;
+    if (grace_period_ends_at !== undefined) update.grace_period_ends_at = grace_period_ends_at || null;
+
+    const school = await School.findByIdAndUpdate(req.params.id, update, { new: true, runValidators: true });
     if (!school) return res.status(404).json({ success: false, error: 'School not found' });
+    invalidateSchoolCache(req.params.id);
     res.json({ success: true, data: school });
   } catch (err) {
     res.status(500).json({ success: false, error: err.message });
@@ -368,13 +496,26 @@ router.put('/schools/:id/plan', superAdminAuth, async (req, res) => {
 // PUT /api/super-admin/schools/:id/limits — manually override school's usage limits
 router.put('/schools/:id/limits', superAdminAuth, async (req, res) => {
   try {
-    const { maxStudents, maxAdmins } = req.body;
-    const custom_limits = {
-      maxStudents: maxStudents !== undefined ? Number(maxStudents) : null,
-      maxAdmins: maxAdmins !== undefined ? Number(maxAdmins) : null,
-    };
-    const school = await School.findByIdAndUpdate(req.params.id, { custom_limits }, { new: true });
+    const body = req.body || {};
+    const custom_limits = {};
+
+    for (const key of LIMIT_KEYS) {
+      if (body[key] !== undefined) {
+        custom_limits[key] = body[key] === null || body[key] === '' ? null : Number(body[key]);
+      }
+    }
+    // Keep legacy maxAdmins aligned with maxStaff
+    if (body.maxAdmins !== undefined && body.maxStaff === undefined) {
+      const val = body.maxAdmins === null || body.maxAdmins === '' ? null : Number(body.maxAdmins);
+      custom_limits.maxAdmins = val;
+      custom_limits.maxStaff = val;
+    } else if (body.maxStaff !== undefined) {
+      custom_limits.maxAdmins = custom_limits.maxStaff;
+    }
+
+    const school = await School.findByIdAndUpdate(req.params.id, { $set: { custom_limits } }, { new: true });
     if (!school) return res.status(404).json({ success: false, error: 'School not found' });
+    invalidateSchoolCache(req.params.id);
     res.json({ success: true, data: school });
   } catch (err) {
     res.status(500).json({ success: false, error: err.message });
@@ -436,6 +577,7 @@ router.put('/sms-orders/:id/approve', superAdminAuth, async (req, res) => {
     }
 
     await School.findByIdAndUpdate(order.school_id, { $inc: { sms_balance: order.sms_count } });
+    invalidateSchoolCache(order.school_id);
 
     await Notice.create({
       title: 'SMS ব্যালেন্স যোগ হয়েছে',
@@ -503,6 +645,7 @@ router.post('/schools/:id/sms-balance', superAdminAuth, async (req, res) => {
       { new: true }
     );
     if (!school) return res.status(404).json({ success: false, error: 'School not found' });
+    invalidateSchoolCache(req.params.id);
 
     await Notice.create({
       title: 'SMS ব্যালেন্স যোগ হয়েছে',

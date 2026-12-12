@@ -4,17 +4,25 @@ const mongoose = require('mongoose');
 const { sendSMS, normalizeBdPhone } = require('./sms');
 const School = require('../models/School');
 const Student = require('../models/Student');
-const SubscriptionPlan = require('../models/SubscriptionPlan');
 const SmsLog = require('../models/SmsLog');
+const { getTenantEntitlements, checkQuota, invalidateSchoolCache } = require('./entitlements');
 
-// ─── Feature gate: check if school's plan allows SMS AND has balance ─────────
+// ─── Feature gate: check if school's plan/overrides allow SMS, subscription is active,
+//     monthly SMS quota is not exceeded, AND live school SMS credit balance > 0 ──
 async function canSendSMS(schoolId) {
-  const school = await School.findById(schoolId).lean();
-  if (!school) return false;
-  const plan = await SubscriptionPlan.findOne({ slug: school.plan_slug, isActive: true }).lean();
-  if (!plan) return false;
-  if (!plan.features?.smsNotifications) return false;
-  return school.sms_balance > 0;
+  const [ent, schoolBal] = await Promise.all([
+    getTenantEntitlements(schoolId),
+    School.findById(schoolId).select('sms_balance').lean(),
+  ]);
+  if (!ent || !schoolBal) return false;
+  if (ent.isBlocked || ent.isReadOnly) return false;
+  if (!ent.features.smsNotifications) return false;
+  if ((schoolBal.sms_balance || 0) <= 0) return false;
+
+  const quota = await checkQuota(schoolId, 'monthlySmsSends', 1);
+  if (!quota.allowed) return false;
+
+  return true;
 }
 
 // ─── Atomically deduct SMS balance (returns true if successful) ──────────────
@@ -24,6 +32,7 @@ async function deductSmsBalance(schoolId, count = 1) {
     { $inc: { sms_balance: -count } },
     { new: true }
   );
+  if (result) invalidateSchoolCache(schoolId);
   return !!result;
 }
 
