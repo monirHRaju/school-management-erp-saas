@@ -27,11 +27,37 @@ const AcademicSubject = require('../models/AcademicSubject');
 const AcademicShift = require('../models/AcademicShift');
 const AcademicGroup = require('../models/AcademicGroup');
 const SubscriptionPlan = require('../models/SubscriptionPlan');
+const SubscriptionOrder = require('../models/SubscriptionOrder');
+const SubscriptionLog = require('../models/SubscriptionLog');
 const SmsOrder = require('../models/SmsOrder');
 const Notice = require('../models/Notice');
 const superAdminAuth = require('../middleware/superAdminAuth');
-const { invalidateSchoolCache, invalidateAllCaches } = require('../services/entitlements');
-const { LIMIT_KEYS } = require('../config/subscriptionConfig');
+const { getTenantEntitlements, invalidateSchoolCache, invalidateAllCaches } = require('../services/entitlements');
+const { LIMIT_KEYS, FEATURE_KEYS, SUBSCRIPTION_STATUSES } = require('../config/subscriptionConfig');
+
+function addMonthsUtc(baseDate, months) {
+  const d = new Date(baseDate.getTime());
+  d.setUTCMonth(d.getUTCMonth() + months);
+  return d;
+}
+
+async function writeSubLog({ schoolId, action, fromPlan = null, toPlan = null, admin, note = '', metadata = {} }) {
+  try {
+    await SubscriptionLog.create({
+      school_id: schoolId,
+      action,
+      from_plan: fromPlan,
+      to_plan: toPlan,
+      actor_type: admin ? 'super_admin' : 'system',
+      actor_id: admin?._id || null,
+      actor_name: admin?.name || admin?.email || 'System',
+      note,
+      metadata,
+    });
+  } catch (err) {
+    console.error('[SubscriptionLog] failed to write:', err.message);
+  }
+}
 
 const router = express.Router();
 
@@ -76,16 +102,25 @@ router.get('/stats', superAdminAuth, async (req, res) => {
     ]);
 
     const now = new Date();
-    const [planBreakdown, statusBreakdown] = await Promise.all([
+    const [planBreakdown, statusBreakdown, pendingSubscriptionOrders, allPlans] = await Promise.all([
       School.aggregate([
         { $group: { _id: { $ifNull: ['$plan_slug', 'free'] }, count: { $sum: 1 } } },
       ]),
       School.aggregate([
         { $group: { _id: { $ifNull: ['$subscription_status', 'active'] }, count: { $sum: 1 } } },
       ]),
+      SubscriptionOrder.countDocuments({ status: 'pending' }),
+      SubscriptionPlan.find().select('slug price pricing').lean(),
     ]);
     const planMap = Object.fromEntries(planBreakdown.map((p) => [p._id, p.count]));
     const statusMap = Object.fromEntries(statusBreakdown.map((s) => [s._id, s.count]));
+    const priceBySlug = Object.fromEntries(
+      allPlans.map((p) => [p.slug, p.pricing?.monthly ?? p.price ?? 0])
+    );
+    const estimatedMrr = Object.entries(planMap).reduce(
+      (sum, [slug, count]) => sum + (priceBySlug[slug] || 0) * count,
+      0
+    );
 
     // Recently registered schools (last 30 days)
     const thirtyDaysAgo = new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000);
@@ -100,6 +135,8 @@ router.get('/stats', superAdminAuth, async (req, res) => {
         newSchoolsLast30Days: newSchools,
         planBreakdown: planMap,
         statusBreakdown: statusMap,
+        pendingSubscriptionOrders,
+        estimatedMrr,
       },
     });
   } catch (err) {
@@ -168,12 +205,13 @@ router.get('/schools/:id', superAdminAuth, async (req, res) => {
     const school = await School.findById(req.params.id).lean();
     if (!school) return res.status(404).json({ success: false, error: 'School not found' });
 
-    const [users, studentCount] = await Promise.all([
+    const [users, studentCount, entitlements] = await Promise.all([
       User.find({ school_id: school._id }).select('-passwordHash').lean(),
       Student.countDocuments({ school_id: school._id }),
+      getTenantEntitlements(school._id, { includeUsage: true }),
     ]);
 
-    res.json({ success: true, data: { school, users, studentCount } });
+    res.json({ success: true, data: { school, users, studentCount, entitlements } });
   } catch (err) {
     res.status(500).json({ success: false, error: err.message });
   }
@@ -292,6 +330,8 @@ router.delete('/schools/:id', superAdminAuth, async (req, res) => {
       SchoolNotice.deleteMany({ school_id: sid }),
       SmsLog.deleteMany({ school_id: sid }),
       SmsOrder.deleteMany({ school_id: sid }),
+      SubscriptionOrder.deleteMany({ school_id: sid }),
+      SubscriptionLog.deleteMany({ school_id: sid }),
       AcademicConfig.deleteMany({ school_id: sid }),
       AcademicClass.deleteMany({ school_id: sid }),
       AcademicSession.deleteMany({ school_id: sid }),
@@ -510,11 +550,17 @@ router.delete('/plans/:id', superAdminAuth, async (req, res) => {
 // PUT /api/super-admin/schools/:id/plan — update school's subscription plan
 router.put('/schools/:id/plan', superAdminAuth, async (req, res) => {
   try {
-    const { plan_slug, subscription_expiry, billing_cycle, subscription_status, grace_period_ends_at } = req.body;
+    if (!mongoose.isValidObjectId(req.params.id)) {
+      return res.status(400).json({ success: false, error: 'Invalid school id' });
+    }
+    const { plan_slug, subscription_expiry, billing_cycle, subscription_status, grace_period_ends_at, note } = req.body;
     if (!plan_slug) return res.status(400).json({ success: false, error: 'plan_slug required' });
 
     const plan = await SubscriptionPlan.findOne({ slug: plan_slug.toLowerCase() });
     if (!plan) return res.status(404).json({ success: false, error: 'Plan not found' });
+
+    const existingSchool = await School.findById(req.params.id).lean();
+    if (!existingSchool) return res.status(404).json({ success: false, error: 'School not found' });
 
     const update = {
       plan_slug: plan.slug,
@@ -525,8 +571,21 @@ router.put('/schools/:id/plan', superAdminAuth, async (req, res) => {
     if (grace_period_ends_at !== undefined) update.grace_period_ends_at = grace_period_ends_at || null;
 
     const school = await School.findByIdAndUpdate(req.params.id, update, { new: true, runValidators: true });
-    if (!school) return res.status(404).json({ success: false, error: 'School not found' });
     invalidateSchoolCache(req.params.id);
+
+    await writeSubLog({
+      schoolId: school._id,
+      action: existingSchool.plan_slug === plan.slug ? 'renewed' : 'plan_changed',
+      fromPlan: existingSchool.plan_slug || 'free',
+      toPlan: plan.slug,
+      admin: req.superAdmin,
+      note: note || `Plan updated to ${plan.name}`,
+      metadata: {
+        subscription_expiry: update.subscription_expiry,
+        billing_cycle: update.billing_cycle || school.billing_cycle,
+      },
+    });
+
     res.json({ success: true, data: school });
   } catch (err) {
     res.status(500).json({ success: false, error: err.message });
@@ -536,6 +595,9 @@ router.put('/schools/:id/plan', superAdminAuth, async (req, res) => {
 // PUT /api/super-admin/schools/:id/limits — manually override school's usage limits
 router.put('/schools/:id/limits', superAdminAuth, async (req, res) => {
   try {
+    if (!mongoose.isValidObjectId(req.params.id)) {
+      return res.status(400).json({ success: false, error: 'Invalid school id' });
+    }
     const body = req.body || {};
     const custom_limits = {};
 
@@ -556,7 +618,356 @@ router.put('/schools/:id/limits', superAdminAuth, async (req, res) => {
     const school = await School.findByIdAndUpdate(req.params.id, { $set: { custom_limits } }, { new: true });
     if (!school) return res.status(404).json({ success: false, error: 'School not found' });
     invalidateSchoolCache(req.params.id);
+
+    await writeSubLog({
+      schoolId: school._id,
+      action: 'limits_overridden',
+      fromPlan: school.plan_slug,
+      toPlan: school.plan_slug,
+      admin: req.superAdmin,
+      note: 'Custom usage limits updated',
+      metadata: { custom_limits },
+    });
+
     res.json({ success: true, data: school });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+// PUT /api/super-admin/schools/:id/features — per-tenant feature flag overrides
+// Pass { features: { [key]: true | false | null } } where null clears the override (inherits from plan)
+router.put('/schools/:id/features', superAdminAuth, async (req, res) => {
+  try {
+    if (!mongoose.isValidObjectId(req.params.id)) {
+      return res.status(400).json({ success: false, error: 'Invalid school id' });
+    }
+    const { features } = req.body || {};
+    if (!features || typeof features !== 'object') {
+      return res.status(400).json({ success: false, error: 'features object is required' });
+    }
+
+    const school = await School.findById(req.params.id);
+    if (!school) return res.status(404).json({ success: false, error: 'School not found' });
+
+    if (!school.custom_features) {
+      school.custom_features = new Map();
+    }
+
+    const applied = {};
+    for (const [key, val] of Object.entries(features)) {
+      if (!FEATURE_KEYS.includes(key)) continue;
+      if (val === null || val === undefined || val === '') {
+        school.custom_features.delete(key);
+        applied[key] = null;
+      } else {
+        school.custom_features.set(key, Boolean(val));
+        applied[key] = Boolean(val);
+      }
+    }
+
+    await school.save();
+    invalidateSchoolCache(req.params.id);
+
+    await writeSubLog({
+      schoolId: school._id,
+      action: 'features_overridden',
+      fromPlan: school.plan_slug,
+      toPlan: school.plan_slug,
+      admin: req.superAdmin,
+      note: 'Custom feature overrides updated',
+      metadata: { features: applied },
+    });
+
+    const entitlements = await getTenantEntitlements(school._id);
+    res.json({ success: true, data: { school, entitlements } });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+// PUT /api/super-admin/schools/:id/status — suspend, reactivate, extend trial, or set grace period
+router.put('/schools/:id/status', superAdminAuth, async (req, res) => {
+  try {
+    if (!mongoose.isValidObjectId(req.params.id)) {
+      return res.status(400).json({ success: false, error: 'Invalid school id' });
+    }
+    const { subscription_status, suspension_reason, grace_period_ends_at, extend_trial_days, note } = req.body || {};
+    const school = await School.findById(req.params.id);
+    if (!school) return res.status(404).json({ success: false, error: 'School not found' });
+
+    const prevStatus = school.subscription_status || 'active';
+
+    if (subscription_status !== undefined) {
+      if (!SUBSCRIPTION_STATUSES.includes(subscription_status)) {
+        return res.status(400).json({
+          success: false,
+          error: `subscription_status must be one of: ${SUBSCRIPTION_STATUSES.join(', ')}`,
+        });
+      }
+      school.subscription_status = subscription_status;
+      if (subscription_status === 'suspended') {
+        school.suspension_reason = suspension_reason ? String(suspension_reason).trim() : '';
+      } else if (subscription_status === 'active' || subscription_status === 'trial') {
+        school.suspension_reason = '';
+      }
+    } else if (suspension_reason !== undefined) {
+      school.suspension_reason = String(suspension_reason).trim();
+    }
+
+    if (grace_period_ends_at !== undefined) {
+      school.grace_period_ends_at = grace_period_ends_at ? new Date(grace_period_ends_at) : null;
+    }
+
+    if (extend_trial_days != null && Number(extend_trial_days) > 0) {
+      const days = Number(extend_trial_days);
+      const base = school.subscription_expiry && new Date(school.subscription_expiry) > new Date()
+        ? new Date(school.subscription_expiry)
+        : new Date();
+      school.subscription_status = 'trial';
+      school.suspension_reason = '';
+      school.subscription_expiry = new Date(base.getTime() + days * 24 * 60 * 60 * 1000);
+    }
+
+    await school.save();
+    invalidateSchoolCache(req.params.id);
+
+    const logAction = school.subscription_status === 'suspended'
+      ? 'suspended'
+      : prevStatus === 'suspended' && school.subscription_status !== 'suspended'
+        ? 'reactivated'
+        : 'status_changed';
+
+    await writeSubLog({
+      schoolId: school._id,
+      action: logAction,
+      fromPlan: school.plan_slug,
+      toPlan: school.plan_slug,
+      admin: req.superAdmin,
+      note: note || suspension_reason || `Status changed: ${prevStatus} → ${school.subscription_status}`,
+      metadata: {
+        fromStatus: prevStatus,
+        toStatus: school.subscription_status,
+        grace_period_ends_at: school.grace_period_ends_at,
+        subscription_expiry: school.subscription_expiry,
+      },
+    });
+
+    const entitlements = await getTenantEntitlements(school._id);
+    res.json({ success: true, data: { school, entitlements } });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+// GET /api/super-admin/schools/:id/logs — subscription audit history for a school
+router.get('/schools/:id/logs', superAdminAuth, async (req, res) => {
+  try {
+    if (!mongoose.isValidObjectId(req.params.id)) {
+      return res.status(400).json({ success: false, error: 'Invalid school id' });
+    }
+    const limitNum = Math.min(100, Math.max(1, parseInt(req.query.limit, 10) || 30));
+    const logs = await SubscriptionLog.find({ school_id: req.params.id })
+      .sort({ createdAt: -1 })
+      .limit(limitNum)
+      .lean();
+    res.json({ success: true, data: logs });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+// ─── Subscription Orders ────────────────────────────────────────────────────
+
+// GET /api/super-admin/subscription-orders — list all plan upgrade/renewal orders
+router.get('/subscription-orders', superAdminAuth, async (req, res) => {
+  try {
+    const { status, page = 1, limit = 20 } = req.query;
+    const pageNum = Math.max(1, parseInt(page, 10) || 1);
+    const limitNum = Math.min(50, Math.max(1, parseInt(limit, 10) || 20));
+
+    const filter = {};
+    if (status && ['pending', 'approved', 'rejected'].includes(status)) filter.status = status;
+
+    const total = await SubscriptionOrder.countDocuments(filter);
+    const orders = await SubscriptionOrder.find(filter)
+      .sort({ createdAt: -1 })
+      .skip((pageNum - 1) * limitNum)
+      .limit(limitNum)
+      .lean();
+
+    const schoolIds = [...new Set(orders.map((o) => o.school_id.toString()))];
+    const schools = await School.find({ _id: { $in: schoolIds } })
+      .select('name slug plan_slug subscription_status subscription_expiry')
+      .lean();
+    const schoolMap = Object.fromEntries(schools.map((s) => [s._id.toString(), s]));
+
+    const enriched = orders.map((o) => ({
+      ...o,
+      school: schoolMap[o.school_id.toString()] || null,
+    }));
+
+    res.json({
+      success: true,
+      data: enriched,
+      total,
+      page: pageNum,
+      totalPages: Math.ceil(total / limitNum),
+    });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+// PUT /api/super-admin/subscription-orders/:id/approve — atomic approval, plan activation, expiry extension & bonus SMS
+router.put('/subscription-orders/:id/approve', superAdminAuth, async (req, res) => {
+  try {
+    if (!mongoose.isValidObjectId(req.params.id)) {
+      return res.status(400).json({ success: false, error: 'Invalid order id' });
+    }
+    const { admin_note } = req.body || {};
+
+    const order = await SubscriptionOrder.findOneAndUpdate(
+      { _id: req.params.id, status: 'pending' },
+      {
+        $set: {
+          status: 'approved',
+          admin_note: admin_note ? String(admin_note).trim() : null,
+          reviewed_by: req.superAdmin._id,
+          reviewed_at: new Date(),
+        },
+      },
+      { new: true }
+    );
+
+    if (!order) {
+      const existing = await SubscriptionOrder.findById(req.params.id).select('status').lean();
+      if (!existing) return res.status(404).json({ success: false, error: 'Order not found' });
+      return res.status(400).json({ success: false, error: `Order is already ${existing.status}` });
+    }
+
+    const [school, plan] = await Promise.all([
+      School.findById(order.school_id),
+      SubscriptionPlan.findOne({ slug: order.requested_plan_slug }).lean(),
+    ]);
+
+    if (!school) {
+      return res.status(404).json({ success: false, error: 'School not found' });
+    }
+
+    const now = new Date();
+    const fromPlan = school.plan_slug || 'free';
+    const isSamePlanRenewal = fromPlan === order.requested_plan_slug &&
+      school.subscription_expiry &&
+      new Date(school.subscription_expiry) > now;
+    const baseDate = isSamePlanRenewal ? new Date(school.subscription_expiry) : now;
+    const newExpiry = addMonthsUtc(baseDate, order.duration_months || 1);
+
+    const bonusSms = (plan?.monthlyBonusSms || 0) * (order.duration_months || 1);
+
+    const schoolUpdate = {
+      $set: {
+        plan_slug: order.requested_plan_slug,
+        billing_cycle: order.billing_cycle || 'monthly',
+        subscription_status: 'active',
+        subscription_started_at: school.subscription_started_at || now,
+        subscription_expiry: newExpiry,
+        grace_period_ends_at: null,
+        suspension_reason: '',
+      },
+    };
+    if (bonusSms > 0) {
+      schoolUpdate.$inc = { sms_balance: bonusSms };
+    }
+
+    const updatedSchool = await School.findByIdAndUpdate(school._id, schoolUpdate, { new: true }).lean();
+    invalidateSchoolCache(school._id);
+
+    await Promise.all([
+      writeSubLog({
+        schoolId: school._id,
+        action: 'order_approved',
+        fromPlan,
+        toPlan: order.requested_plan_slug,
+        admin: req.superAdmin,
+        note: admin_note || `Approved ${order.plan_name || order.requested_plan_slug} (${order.duration_months} mo, TrxID: ${order.manual_trxid})`,
+        metadata: {
+          orderId: order._id,
+          amount: order.amount,
+          duration_months: order.duration_months,
+          newExpiry,
+          bonusSms,
+        },
+      }),
+      Notice.create({
+        title: 'সাবস্ক্রিপশন অনুমোদিত হয়েছে',
+        message: `আপনার ${order.plan_name || order.requested_plan_slug} প্ল্যান (${order.duration_months} মাস) অনুমোদিত হয়েছে। মেয়াদ: ${newExpiry.toLocaleDateString('en-GB')}${bonusSms > 0 ? ` এবং ${bonusSms} বোনাস SMS যোগ করা হয়েছে।` : '।'}`,
+        target: school._id.toString(),
+        type: 'auto',
+        from: 'system',
+      }),
+    ]);
+
+    res.json({
+      success: true,
+      data: {
+        order,
+        school: updatedSchool,
+        bonusSmsCredited: bonusSms,
+      },
+    });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+// PUT /api/super-admin/subscription-orders/:id/reject — atomic pending -> rejected transition
+router.put('/subscription-orders/:id/reject', superAdminAuth, async (req, res) => {
+  try {
+    if (!mongoose.isValidObjectId(req.params.id)) {
+      return res.status(400).json({ success: false, error: 'Invalid order id' });
+    }
+    const { reason } = req.body || {};
+
+    const order = await SubscriptionOrder.findOneAndUpdate(
+      { _id: req.params.id, status: 'pending' },
+      {
+        $set: {
+          status: 'rejected',
+          reject_reason: reason ? String(reason).trim() : null,
+          reviewed_by: req.superAdmin._id,
+          reviewed_at: new Date(),
+        },
+      },
+      { new: true }
+    );
+
+    if (!order) {
+      const existing = await SubscriptionOrder.findById(req.params.id).select('status').lean();
+      if (!existing) return res.status(404).json({ success: false, error: 'Order not found' });
+      return res.status(400).json({ success: false, error: `Order is already ${existing.status}` });
+    }
+
+    await Promise.all([
+      writeSubLog({
+        schoolId: order.school_id,
+        action: 'order_rejected',
+        fromPlan: null,
+        toPlan: order.requested_plan_slug,
+        admin: req.superAdmin,
+        note: reason || 'Subscription order rejected',
+        metadata: { orderId: order._id, trxid: order.manual_trxid },
+      }),
+      Notice.create({
+        title: 'সাবস্ক্রিপশন অর্ডার প্রত্যাখ্যাত',
+        message: `আপনার ${order.plan_name || order.requested_plan_slug} প্ল্যানের অর্ডার প্রত্যাখ্যান করা হয়েছে।${reason ? ` কারণ: ${reason}` : ''}`,
+        target: order.school_id.toString(),
+        type: 'auto',
+        from: 'system',
+      }),
+    ]);
+
+    res.json({ success: true, data: order });
   } catch (err) {
     res.status(500).json({ success: false, error: err.message });
   }
