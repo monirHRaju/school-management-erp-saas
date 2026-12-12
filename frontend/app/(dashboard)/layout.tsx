@@ -40,12 +40,16 @@ import {
   Table,
   BarChart,
   FileSpreadsheet,
+  Lock,
 } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { useAuth } from '@/context/AuthContext';
+import type { SubscriptionPlanFeatures } from '@/types/superAdmin';
 import { ThemeToggle } from '@/components/theme-toggle';
 import { NotificationBell } from '@/components/NotificationBell';
 import { LocaleSwitcher } from '@/components/LocaleSwitcher';
+import { SubscriptionStatusBanner } from '@/components/subscription/SubscriptionStatusBanner';
+import { UpgradePromptModal, type GatePromptDetail } from '@/components/subscription/UpgradePromptModal';
 import { Button } from '@/components/ui/button';
 import { Sheet, SheetContent } from '@/components/ui/sheet';
 
@@ -55,6 +59,7 @@ interface NavLeaf {
   href: string;
   labelKey: string;
   icon?: LucideIcon;
+  requiredFeature?: keyof SubscriptionPlanFeatures;
 }
 
 interface NavItem {
@@ -63,6 +68,7 @@ interface NavItem {
   icon: LucideIcon;
   roles: Role[];
   href?: string;
+  requiredFeature?: keyof SubscriptionPlanFeatures;
   children?: NavLeaf[];
 }
 
@@ -88,7 +94,7 @@ const navItems: NavItem[] = [
     roles: ['admin', 'staff', 'teacher'],
     children: [
       { href: '/dashboard/students', labelKey: 'allStudents', icon: List },
-      { href: '/dashboard/students/admit-card', labelKey: 'admitCard', icon: IdCard },
+      { href: '/dashboard/students/admit-card', labelKey: 'admitCard', icon: IdCard, requiredFeature: 'admitCardsAndIds' },
     ],
   },
   {
@@ -96,8 +102,9 @@ const navItems: NavItem[] = [
     labelKey: 'reports',
     icon: FileSpreadsheet,
     roles: ['admin', 'staff'],
+    requiredFeature: 'exportReports',
     children: [
-      { href: '/dashboard/reports/students', labelKey: 'studentReport', icon: GraduationCap },
+      { href: '/dashboard/reports/students', labelKey: 'studentReport', icon: GraduationCap, requiredFeature: 'exportReports' },
     ],
   },
   {
@@ -107,7 +114,7 @@ const navItems: NavItem[] = [
     roles: ['admin', 'staff', 'accountant'],
     children: [
       { href: '/dashboard/fees', labelKey: 'feesAndDue', icon: Receipt },
-      { href: '/dashboard/income-expense', labelKey: 'incomeExpense', icon: ArrowLeftRight },
+      { href: '/dashboard/income-expense', labelKey: 'incomeExpense', icon: ArrowLeftRight, requiredFeature: 'incomeExpenseTracking' },
     ],
   },
   {
@@ -127,15 +134,17 @@ const navItems: NavItem[] = [
     icon: BookOpen,
     href: '/dashboard/homework',
     roles: ['admin', 'staff', 'teacher'],
+    requiredFeature: 'homeworkModule',
   },
   {
     key: 'exams',
     labelKey: 'exams',
     icon: FileText,
     roles: ['admin', 'staff', 'teacher'],
+    requiredFeature: 'examsAndResults',
     children: [
-      { href: '/dashboard/exams', labelKey: 'examList', icon: List },
-      { href: '/dashboard/exams/grading', labelKey: 'gradingList', icon: Star },
+      { href: '/dashboard/exams', labelKey: 'examList', icon: List, requiredFeature: 'examsAndResults' },
+      { href: '/dashboard/exams/grading', labelKey: 'gradingList', icon: Star, requiredFeature: 'examsAndResults' },
     ],
   },
   {
@@ -143,13 +152,14 @@ const navItems: NavItem[] = [
     labelKey: 'results',
     icon: Trophy,
     roles: ['admin', 'staff', 'teacher'],
+    requiredFeature: 'examsAndResults',
     children: [
-      { href: '/dashboard/results', labelKey: 'resultList', icon: ClipboardList },
-      { href: '/dashboard/results/entry', labelKey: 'markEntry', icon: FileText },
-      { href: '/dashboard/results/tabulation', labelKey: 'tabulationSheet', icon: Table },
-      { href: '/dashboard/results/reports/exam-summary', labelKey: 'examSummary', icon: BarChart2 },
-      { href: '/dashboard/results/reports/exam-wise', labelKey: 'examWiseResult', icon: BarChart },
-      { href: '/dashboard/results/reports/annual', labelKey: 'annualResult', icon: BookMarked },
+      { href: '/dashboard/results', labelKey: 'resultList', icon: ClipboardList, requiredFeature: 'examsAndResults' },
+      { href: '/dashboard/results/entry', labelKey: 'markEntry', icon: FileText, requiredFeature: 'examsAndResults' },
+      { href: '/dashboard/results/tabulation', labelKey: 'tabulationSheet', icon: Table, requiredFeature: 'examsAndResults' },
+      { href: '/dashboard/results/reports/exam-summary', labelKey: 'examSummary', icon: BarChart2, requiredFeature: 'examsAndResults' },
+      { href: '/dashboard/results/reports/exam-wise', labelKey: 'examWiseResult', icon: BarChart, requiredFeature: 'examsAndResults' },
+      { href: '/dashboard/results/reports/annual', labelKey: 'annualResult', icon: BookMarked, requiredFeature: 'examsAndResults' },
     ],
   },
   {
@@ -157,9 +167,10 @@ const navItems: NavItem[] = [
     labelKey: 'bulkSMS',
     icon: MessageSquare,
     roles: ['admin'],
+    requiredFeature: 'smsNotifications',
     children: [
-      { href: '/dashboard/sms', labelKey: 'sendSMS', icon: Send },
-      { href: '/dashboard/sms-order', labelKey: 'buySMS', icon: ShoppingCart },
+      { href: '/dashboard/sms', labelKey: 'sendSMS', icon: Send, requiredFeature: 'smsNotifications' },
+      { href: '/dashboard/sms-order', labelKey: 'buySMS', icon: ShoppingCart, requiredFeature: 'smsNotifications' },
     ],
   },
   {
@@ -168,7 +179,7 @@ const navItems: NavItem[] = [
     icon: Megaphone,
     roles: ['admin', 'staff', 'accountant', 'teacher'],
     children: [
-      { href: '/dashboard/school-notices', labelKey: 'schoolNotices', icon: Megaphone },
+      { href: '/dashboard/school-notices', labelKey: 'schoolNotices', icon: Megaphone, requiredFeature: 'schoolNotices' },
       { href: '/dashboard/notices', labelKey: 'systemNotices', icon: Bell },
     ],
   },
@@ -179,7 +190,7 @@ const navItems: NavItem[] = [
     roles: ['admin'],
     children: [
       { href: '/dashboard/users', labelKey: 'staffAndUsers', icon: Users },
-      { href: '/dashboard/teachers', labelKey: 'teachers', icon: UserCheck },
+      { href: '/dashboard/teachers', labelKey: 'teachers', icon: UserCheck, requiredFeature: 'multipleRoles' },
     ],
   },
   {
@@ -230,6 +241,8 @@ function NavGroup({
   openGroups,
   onToggleGroup,
   onLinkClick,
+  hasFeature,
+  onLockedClick,
   mobile = false,
   t,
 }: {
@@ -239,17 +252,40 @@ function NavGroup({
   openGroups: Set<string>;
   onToggleGroup: (key: string) => void;
   onLinkClick?: () => void;
+  hasFeature: (feature: keyof SubscriptionPlanFeatures) => boolean;
+  onLockedClick: (feature: keyof SubscriptionPlanFeatures, label: string) => void;
   mobile?: boolean;
   t: ReturnType<typeof useTranslations<'nav'>>;
 }) {
   return (
     <>
       {items.map((item) => {
-        const { key, labelKey, icon: Icon, href, children } = item;
+        const { key, labelKey, icon: Icon, href, children, requiredFeature } = item;
         const label = t(labelKey as Parameters<typeof t>[0]);
+        const itemLocked = Boolean(requiredFeature && !hasFeature(requiredFeature));
 
         // Single link
         if (href) {
+          if (itemLocked && requiredFeature) {
+            return (
+              <button
+                key={key}
+                type="button"
+                onClick={() => onLockedClick(requiredFeature, label)}
+                title={!showLabels ? `${label} (Upgrade required)` : undefined}
+                className={`group relative flex w-full items-center gap-3 rounded-lg px-3 ${mobile ? 'py-3 text-base' : 'py-2.5 text-[13px]'} font-medium text-sidebar-foreground/45 hover:bg-sidebar-accent/60 hover:text-sidebar-foreground/75 transition-all duration-200`}
+              >
+                <Icon className={`${mobile ? 'h-5 w-5' : 'h-4.5 w-4.5'} shrink-0 opacity-60`} />
+                {showLabels && (
+                  <>
+                    <span className="truncate whitespace-nowrap flex-1 text-left">{label}</span>
+                    <Lock className="h-3.5 w-3.5 shrink-0 text-amber-500/80" />
+                  </>
+                )}
+              </button>
+            );
+          }
+
           const isActive = isLinkActive(pathname, href);
           return (
             <Link
@@ -275,18 +311,26 @@ function NavGroup({
         // Collapsible group
         if (!children) return null;
         const open = openGroups.has(key);
-        const groupActive = children.some((c) => isLinkActive(pathname, c.href));
+        const groupActive = !itemLocked && children.some((c) => isLinkActive(pathname, c.href));
 
         return (
           <div key={key}>
             <button
               type="button"
-              onClick={() => onToggleGroup(key)}
-              title={!showLabels ? label : undefined}
+              onClick={() => {
+                if (itemLocked && requiredFeature) {
+                  onLockedClick(requiredFeature, label);
+                } else {
+                  onToggleGroup(key);
+                }
+              }}
+              title={!showLabels ? (itemLocked ? `${label} (Upgrade required)` : label) : undefined}
               className={`group relative flex w-full items-center gap-3 rounded-lg px-3 ${mobile ? 'py-3 text-base' : 'py-2.5 text-[13px]'} font-medium transition-all duration-200 ${
-                groupActive
-                  ? 'bg-sidebar-primary/20 text-sidebar-primary'
-                  : 'text-sidebar-foreground/70 hover:bg-sidebar-accent hover:text-sidebar-foreground'
+                itemLocked
+                  ? 'text-sidebar-foreground/45 hover:bg-sidebar-accent/60 hover:text-sidebar-foreground/75'
+                  : groupActive
+                    ? 'bg-sidebar-primary/20 text-sidebar-primary'
+                    : 'text-sidebar-foreground/70 hover:bg-sidebar-accent hover:text-sidebar-foreground'
               }`}
             >
               {groupActive && (
@@ -296,19 +340,40 @@ function NavGroup({
               {showLabels && (
                 <>
                   <span className="truncate whitespace-nowrap flex-1 text-left">{label}</span>
-                  <ChevronDown
-                    className={`h-4 w-4 shrink-0 opacity-60 transition-transform duration-200 ${open ? 'rotate-180' : ''}`}
-                  />
+                  {itemLocked ? (
+                    <Lock className="h-3.5 w-3.5 shrink-0 text-amber-500/80" />
+                  ) : (
+                    <ChevronDown
+                      className={`h-4 w-4 shrink-0 opacity-60 transition-transform duration-200 ${open ? 'rotate-180' : ''}`}
+                    />
+                  )}
                 </>
               )}
             </button>
 
-            {showLabels && open && (
+            {showLabels && open && !itemLocked && (
               <div className="mt-1 ml-7 mb-1 space-y-0.5 border-l border-sidebar-border/60 pl-3">
                 {children.map((leaf) => {
                   const ChildIcon = leaf.icon;
-                  const childActive = isLinkActive(pathname, leaf.href);
                   const childLabel = t(leaf.labelKey as Parameters<typeof t>[0]);
+                  const childLocked = Boolean(leaf.requiredFeature && !hasFeature(leaf.requiredFeature));
+
+                  if (childLocked && leaf.requiredFeature) {
+                    return (
+                      <button
+                        key={leaf.href}
+                        type="button"
+                        onClick={() => onLockedClick(leaf.requiredFeature!, childLabel)}
+                        className={`flex w-full items-center gap-2 rounded-md px-2.5 ${mobile ? 'py-2 text-sm' : 'py-2 text-[12.5px]'} text-sidebar-foreground/40 hover:bg-sidebar-accent/60 hover:text-sidebar-foreground/70 transition-colors`}
+                      >
+                        {ChildIcon && <ChildIcon className="h-3.5 w-3.5 shrink-0 opacity-50" />}
+                        <span className="truncate flex-1 text-left">{childLabel}</span>
+                        <Lock className="h-3 w-3 shrink-0 text-amber-500/80" />
+                      </button>
+                    );
+                  }
+
+                  const childActive = isLinkActive(pathname, leaf.href);
                   return (
                     <Link
                       key={leaf.href}
@@ -336,13 +401,23 @@ function NavGroup({
 
 export default function DashboardLayout({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
-  const { isAuthenticated, loading, user, school, logout } = useAuth();
+  const { isAuthenticated, loading, user, school, entitlements, hasFeature, logout } = useAuth();
   const t = useTranslations('nav');
   const tHeader = useTranslations('header');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [collapsed, setCollapsed] = useState(false);
   const [hovered, setHovered] = useState(false);
   const [openGroups, setOpenGroups] = useState<Set<string>>(new Set());
+  const [lockedPrompt, setLockedPrompt] = useState<GatePromptDetail | null>(null);
+
+  const handleLockedClick = useCallback((feature: keyof SubscriptionPlanFeatures, label: string) => {
+    setMobileMenuOpen(false);
+    setLockedPrompt({
+      code: 'PLAN_FEATURE_REQUIRED',
+      feature,
+      message: `${label} is not available on your current plan. Upgrade your subscription to unlock this module.`,
+    });
+  }, []);
 
   useEffect(() => {
     try {
@@ -455,11 +530,18 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
         <div className="flex h-full flex-col">
           {/* Sidebar header */}
           <div className="flex items-center justify-between border-b border-sidebar-border p-4 min-h-14.25">
-            <Link href="/dashboard" className="flex items-center gap-2.5 min-w-0">
+            <Link href="/dashboard" className="flex items-center gap-2 min-w-0">
               {showLabels ? (
-                <span className="text-lg font-semibold tracking-tight text-sidebar-foreground truncate">
-                  {school?.name || 'School'}
-                </span>
+                <div className="min-w-0">
+                  <span className="block text-base font-semibold tracking-tight text-sidebar-foreground truncate">
+                    {school?.name || 'School'}
+                  </span>
+                  {entitlements?.plan_name && (
+                    <span className="inline-block mt-0.5 text-[10px] font-semibold uppercase tracking-wider px-1.5 py-0.2 rounded bg-sidebar-primary/15 text-sidebar-primary">
+                      {entitlements.plan_name}
+                    </span>
+                  )}
+                </div>
               ) : (
                 <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-sidebar-primary/10 text-sm font-bold text-sidebar-primary">
                   {schoolInitial}
@@ -485,6 +567,8 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
               showLabels={showLabels}
               openGroups={openGroups}
               onToggleGroup={toggleGroup}
+              hasFeature={hasFeature}
+              onLockedClick={handleLockedClick}
               t={t}
             />
           </div>
@@ -520,6 +604,8 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
               openGroups={openGroups}
               onToggleGroup={toggleGroup}
               onLinkClick={() => setMobileMenuOpen(false)}
+              hasFeature={hasFeature}
+              onLockedClick={handleLockedClick}
               mobile
               t={t}
             />
@@ -576,8 +662,15 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
           </div>
         </header>
 
+        <SubscriptionStatusBanner />
+
         <main className="flex-1 p-4 md:p-6 lg:p-8">{children}</main>
       </div>
+
+      <UpgradePromptModal
+        externalPrompt={lockedPrompt}
+        onClearExternal={() => setLockedPrompt(null)}
+      />
     </div>
   );
 }

@@ -1,5 +1,33 @@
 const getApiUrl = () => process.env.NEXT_PUBLIC_API_URL || 'http://localhost:5000';
 
+export class ApiError extends Error {
+  status: number;
+  code?: string;
+  feature?: string;
+  metric?: string;
+
+  constructor(
+    message: string,
+    opts: { status: number; code?: string; feature?: string; metric?: string }
+  ) {
+    super(message);
+    this.name = 'ApiError';
+    this.status = opts.status;
+    this.code = opts.code;
+    this.feature = opts.feature;
+    this.metric = opts.metric;
+  }
+}
+
+const SUBSCRIPTION_GATE_CODES = new Set([
+  'PLAN_FEATURE_REQUIRED',
+  'QUOTA_EXCEEDED',
+  'SUBSCRIPTION_EXPIRED',
+  'TENANT_SUSPENDED',
+  'SETTING_CAP_EXCEEDED',
+  'ATTENDANCE_WINDOW_EXCEEDED',
+]);
+
 export async function apiRequest<T>(
   path: string,
   options: RequestInit & { token?: string } = {}
@@ -26,9 +54,33 @@ export async function apiRequest<T>(
           : 'Network error';
     throw new Error(message);
   }
-  const data = await res.json().catch(() => ({}));
+  const data = (await res.json().catch(() => ({}))) as {
+    error?: string;
+    message?: string;
+    code?: string;
+    feature?: string;
+    metric?: string;
+  };
   if (!res.ok) {
-    throw new Error((data as { error?: string })?.error || res.statusText || 'Request failed');
+    const msg = data?.error || data?.message || res.statusText || 'Request failed';
+    if (typeof window !== 'undefined' && data?.code && SUBSCRIPTION_GATE_CODES.has(data.code)) {
+      window.dispatchEvent(
+        new CustomEvent('subscription:gate', {
+          detail: {
+            code: data.code,
+            feature: data.feature,
+            metric: data.metric,
+            message: msg,
+          },
+        })
+      );
+    }
+    throw new ApiError(msg, {
+      status: res.status,
+      code: data?.code,
+      feature: data?.feature,
+      metric: data?.metric,
+    });
   }
   return data as T;
 }

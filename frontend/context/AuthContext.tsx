@@ -4,14 +4,19 @@ import React, { createContext, useCallback, useContext, useEffect, useState } fr
 import { useRouter } from 'next/navigation';
 import { apiRequest } from '@/lib/api';
 import { getToken, removeToken, setToken } from '@/lib/auth';
-import type { AuthData, AuthResponse, School, User } from '@/types/auth';
+import type { AuthResponse, School, User } from '@/types/auth';
+import type { SubscriptionPlanFeatures, TenantEntitlements } from '@/types/superAdmin';
 
 interface AuthContextValue {
   user: User | null;
   school: School | null;
+  entitlements: TenantEntitlements | null;
   token: string | null;
   loading: boolean;
   isAuthenticated: boolean;
+  isReadOnly: boolean;
+  hasFeature: (feature: keyof SubscriptionPlanFeatures) => boolean;
+  refreshEntitlements: () => Promise<void>;
   login: (credentials: { email?: string; phone?: string; password: string }) => Promise<void>;
   register: (params: {
     schoolName: string;
@@ -31,9 +36,30 @@ const AuthContext = createContext<AuthContextValue | null>(null);
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
   const [school, setSchool] = useState<School | null>(null);
+  const [entitlements, setEntitlements] = useState<TenantEntitlements | null>(null);
   const [token, setTokenState] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const router = useRouter();
+
+  const fetchEntitlements = useCallback(async (authToken: string) => {
+    try {
+      const res = await apiRequest<{ success: boolean; data: TenantEntitlements }>(
+        '/api/subscription/entitlements',
+        { token: authToken }
+      );
+      if (res.success && res.data) {
+        setEntitlements(res.data);
+      }
+    } catch {
+      // Ignore silent failure on entitlements refresh
+    }
+  }, []);
+
+  const refreshEntitlements = useCallback(async () => {
+    const t = token || getToken();
+    if (!t) return;
+    await fetchEntitlements(t);
+  }, [token, fetchEntitlements]);
 
   const loadUser = useCallback(async () => {
     const t = getToken();
@@ -41,33 +67,41 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setTokenState(null);
       setUser(null);
       setSchool(null);
+      setEntitlements(null);
       setLoading(false);
       return;
     }
     try {
-      const res = await apiRequest<{ success: boolean; data: { user: User; school: School } }>(
-        '/api/auth/me',
-        { token: t }
-      );
+      const res = await apiRequest<{
+        success: boolean;
+        data: { user: User; school: School; entitlements?: TenantEntitlements | null };
+      }>('/api/auth/me', { token: t });
       if (res.success && res.data) {
         setTokenState(t);
         setUser(res.data.user);
         setSchool(res.data.school);
+        if (res.data.entitlements) {
+          setEntitlements(res.data.entitlements);
+        } else {
+          fetchEntitlements(t);
+        }
       } else {
         removeToken();
         setTokenState(null);
         setUser(null);
         setSchool(null);
+        setEntitlements(null);
       }
     } catch {
       removeToken();
       setTokenState(null);
       setUser(null);
       setSchool(null);
+      setEntitlements(null);
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [fetchEntitlements]);
 
   useEffect(() => {
     loadUser();
@@ -84,7 +118,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setTokenState(res.data.token);
       setUser(res.data.user);
       setSchool(res.data.school);
-      // Role-based redirect
+      fetchEntitlements(res.data.token);
       const role = res.data.user.role;
       if (role === 'guardian') {
         router.push('/guardian');
@@ -92,7 +126,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         router.push('/dashboard');
       }
     },
-    [router]
+    [router, fetchEntitlements]
   );
 
   const register = useCallback(
@@ -115,9 +149,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setTokenState(res.data.token);
       setUser(res.data.user);
       setSchool(res.data.school);
+      fetchEntitlements(res.data.token);
       router.push('/dashboard');
     },
-    [router]
+    [router, fetchEntitlements]
   );
 
   const logout = useCallback(() => {
@@ -125,15 +160,28 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setTokenState(null);
     setUser(null);
     setSchool(null);
+    setEntitlements(null);
     router.push('/login');
   }, [router]);
+
+  const hasFeature = useCallback(
+    (feature: keyof SubscriptionPlanFeatures): boolean => {
+      if (!entitlements) return true; // optimistic before hydration to prevent flicker
+      return Boolean(entitlements.features?.[feature]);
+    },
+    [entitlements]
+  );
 
   const value: AuthContextValue = {
     user,
     school,
+    entitlements,
     token,
     loading,
     isAuthenticated: !!token && !!user,
+    isReadOnly: Boolean(entitlements?.isReadOnly),
+    hasFeature,
+    refreshEntitlements,
     login,
     register,
     logout,

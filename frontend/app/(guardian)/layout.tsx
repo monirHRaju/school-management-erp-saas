@@ -3,7 +3,7 @@
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { Menu, LogOut, ChevronRight, Home, Users, CreditCard, Bell, UserCircle, BookOpen } from 'lucide-react';
+import { Menu, LogOut, ChevronRight, Home, Users, CreditCard, Bell, UserCircle, BookOpen, Lock } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { useAuth } from '@/context/AuthContext';
 import { ThemeToggle } from '@/components/theme-toggle';
@@ -24,17 +24,19 @@ const navConfig = [
 function NavLinks({
   pathname,
   onLinkClick,
+  visibleKeys,
   mobile = false,
   t,
 }: {
   pathname: string;
   onLinkClick?: () => void;
+  visibleKeys: Set<string>;
   mobile?: boolean;
   t: ReturnType<typeof useTranslations<'guardianNav'>>;
 }) {
   return (
     <nav className={mobile ? 'flex flex-1 flex-col gap-1 p-4' : 'flex-1 space-y-0.5 p-2'}>
-      {navConfig.map(({ href, key, icon: Icon }) => {
+      {navConfig.filter(({ key }) => visibleKeys.has(key)).map(({ href, key, icon: Icon }) => {
         const isActive =
           pathname === href || (href !== '/guardian' && pathname.startsWith(href));
         const label = t(key);
@@ -74,7 +76,7 @@ function NavLinks({
 
 export default function GuardianLayout({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
-  const { isAuthenticated, loading, user, school, logout } = useAuth();
+  const { isAuthenticated, loading, user, school, entitlements, logout } = useAuth();
   const t = useTranslations('guardianNav');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
@@ -104,6 +106,40 @@ export default function GuardianLayout({ children }: { children: React.ReactNode
 
   if (!isAuthenticated || user?.role !== 'guardian') return null;
 
+  // Gracefully block portal if school subscription does not include Guardian Access or is suspended
+  if (entitlements && (entitlements.isSuspended || !entitlements.features?.guardianAccess)) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-background p-6">
+        <div className="w-full max-w-md rounded-2xl border border-border bg-card p-8 text-center shadow-sm space-y-4">
+          <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-amber-500/15 text-amber-500">
+            <Lock className="h-6 w-6" />
+          </div>
+          <h2 className="text-lg font-semibold text-foreground">Guardian Portal Unavailable</h2>
+          <p className="text-sm text-muted-foreground">
+            {entitlements.isSuspended
+              ? 'This school account is currently suspended. Please contact your school administration.'
+              : 'Guardian portal access is not enabled on your school’s current subscription plan. Please contact your school administration.'}
+          </p>
+          <Button variant="outline" onClick={logout} className="gap-2">
+            <LogOut className="h-4 w-4" />
+            {t('logout')}
+          </Button>
+        </div>
+      </div>
+    );
+  }
+
+  const visibleKeys = new Set<string>(['home', 'myChildren', 'notices', 'profile']);
+  if (!entitlements || entitlements.effectiveSettings?.guardianShowFees !== false) {
+    visibleKeys.add('feesPayment');
+  }
+  if (
+    !entitlements ||
+    (entitlements.features?.homeworkModule && entitlements.effectiveSettings?.guardianShowHomework !== false)
+  ) {
+    visibleKeys.add('homework');
+  }
+
   const pageTitle = (() => {
     const match = navConfig.find(
       (n) => n.href === pathname || (n.href !== '/guardian' && pathname.startsWith(n.href))
@@ -122,7 +158,7 @@ export default function GuardianLayout({ children }: { children: React.ReactNode
             </Link>
             <p className="text-xs text-sidebar-foreground/60 mt-0.5">{t('guardianPortal')}</p>
           </div>
-          <NavLinks pathname={pathname} t={t} />
+          <NavLinks pathname={pathname} visibleKeys={visibleKeys} t={t} />
         </div>
       </aside>
 
@@ -135,7 +171,7 @@ export default function GuardianLayout({ children }: { children: React.ReactNode
             </span>
             <span className="text-xs text-sidebar-foreground/60">{t('guardianPortal')}</span>
           </div>
-          <NavLinks pathname={pathname} onLinkClick={() => setMobileMenuOpen(false)} mobile t={t} />
+          <NavLinks pathname={pathname} visibleKeys={visibleKeys} onLinkClick={() => setMobileMenuOpen(false)} mobile t={t} />
         </SheetContent>
       </Sheet>
 
