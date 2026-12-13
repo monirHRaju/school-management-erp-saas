@@ -18,6 +18,7 @@ import {
   IdCard,
   UserX,
   UserCheck,
+  TrendingUp,
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { useAuth } from '@/context/AuthContext';
@@ -278,6 +279,12 @@ export default function StudentsPage() {
         </div>
         {canManage && (
           <div className="flex items-center gap-2 flex-wrap">
+            <Link href="/dashboard/students/promote">
+              <Button variant="outline" className="gap-1.5">
+                <TrendingUp className="h-4 w-4" />
+                {t('promoteStudents')}
+              </Button>
+            </Link>
             <Link href="/dashboard/students/admit-card">
               <Button variant="outline" className="gap-1.5">
                 <IdCard className="h-4 w-4" />

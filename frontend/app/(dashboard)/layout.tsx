@@ -41,6 +41,7 @@ import {
   BarChart,
   FileSpreadsheet,
   Lock,
+  TrendingUp,
 } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { useAuth } from '@/context/AuthContext';
@@ -60,6 +61,7 @@ interface NavLeaf {
   labelKey: string;
   icon?: LucideIcon;
   requiredFeature?: keyof SubscriptionPlanFeatures;
+  roles?: Role[];
 }
 
 interface NavItem {
@@ -94,6 +96,7 @@ const navItems: NavItem[] = [
     roles: ['admin', 'staff', 'teacher'],
     children: [
       { href: '/dashboard/students', labelKey: 'allStudents', icon: List },
+      { href: '/dashboard/students/promote', labelKey: 'promoteStudents', icon: TrendingUp, roles: ['admin', 'staff'] },
       { href: '/dashboard/students/admit-card', labelKey: 'admitCard', icon: IdCard, requiredFeature: 'admitCardsAndIds' },
     ],
   },
@@ -455,7 +458,16 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
 
   const filteredNav = useMemo(() => {
     const role = user?.role || 'staff';
-    return navItems.filter((item) => item.roles.includes(role as Role));
+    return navItems
+      .filter((item) => item.roles.includes(role as Role))
+      .map((item) =>
+        item.children
+          ? {
+              ...item,
+              children: item.children.filter((c) => !c.roles || c.roles.includes(role as Role)),
+            }
+          : item
+      );
   }, [user?.role]);
 
   // Auto-open group when current path matches a child

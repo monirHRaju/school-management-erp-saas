@@ -764,6 +764,53 @@ export default function StudentProfilePage() {
             </Card>
           </div>
 
+          {s.promotionHistory && s.promotionHistory.length > 0 && (
+            <Card>
+              <CardHeader className="pb-3">
+                <CardTitle className="text-base">Promotion History</CardTitle>
+              </CardHeader>
+              <CardContent className="p-0">
+                <div className="overflow-x-auto border-t">
+                  <table className="w-full text-sm">
+                    <thead>
+                      <tr className="border-b bg-muted/50 text-xs text-muted-foreground">
+                        <th className="px-4 py-2 text-left font-medium">Date</th>
+                        <th className="px-4 py-2 text-left font-medium">Action</th>
+                        <th className="px-4 py-2 text-left font-medium">From</th>
+                        <th className="px-4 py-2 text-left font-medium">To</th>
+                        <th className="px-4 py-2 text-left font-medium">Result</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {[...s.promotionHistory].reverse().map((h, idx) => (
+                        <tr key={h._id || idx} className="border-b last:border-0">
+                          <td className="px-4 py-2 text-xs text-muted-foreground whitespace-nowrap">
+                            {h.promotedAt ? new Date(h.promotedAt).toLocaleDateString('en-GB') : '—'}
+                          </td>
+                          <td className="px-4 py-2 capitalize font-medium">{h.action}</td>
+                          <td className="px-4 py-2 text-xs text-muted-foreground">
+                            {h.fromClass || '—'} ({h.fromSession || '—'})
+                            {h.fromRollNo ? ` · Roll ${h.fromRollNo}` : ''}
+                          </td>
+                          <td className="px-4 py-2 text-xs">
+                            {h.action === 'graduated'
+                              ? `Graduated (${h.toSession || '—'})`
+                              : `${h.toClass || '—'} (${h.toSession || '—'})${
+                                  h.toRollNo ? ` · Roll ${h.toRollNo}` : ''
+                                }`}
+                          </td>
+                          <td className="px-4 py-2 text-xs text-muted-foreground">
+                            {h.result ? `${h.result}${h.gpa ? ` · GPA ${h.gpa}` : ''}${h.rank ? ` · Rank #${h.rank}` : ''}` : '—'}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </CardContent>
+            </Card>
+          )}
+
           {/* Family & Guardian Information */}
           <Card>
             <CardHeader className="pb-3">

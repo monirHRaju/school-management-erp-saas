@@ -1,7 +1,8 @@
 'use client';
 
 import { useState, useEffect } from 'react';
-import { Search, Loader2, Printer, BookMarked } from 'lucide-react';
+import { Search, Loader2, Printer, BookMarked, TrendingUp } from 'lucide-react';
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import toast from 'react-hot-toast';
 import { useAuth } from '@/context/AuthContext';
@@ -21,7 +22,8 @@ interface AnnualRow {
 }
 
 export default function AnnualResultPage() {
-  const { token } = useAuth();
+  const { token, user } = useAuth();
+  const canPromote = user?.role === 'admin' || user?.role === 'staff';
   const router = useRouter();
 
   const [sessionFilter, setSessionFilter] = useState('');
@@ -84,10 +86,27 @@ export default function AnnualResultPage() {
           <p className="text-sm text-muted-foreground mt-0.5">Aggregate results across all exams for a session.</p>
         </div>
         {rows.length > 0 && (
-          <Button variant="outline" onClick={() => window.print()} className="gap-2 print:hidden">
-            <Printer className="h-4 w-4" />
-            Print All
-          </Button>
+          <div className="flex items-center gap-2 print:hidden">
+            {canPromote && sessionFilter && classFilter && (
+              <Link
+                href={`/dashboard/students/promote?${new URLSearchParams({
+                  fromSession: sessionFilter,
+                  fromClass: classFilter,
+                  ...(sectionFilter ? { fromSection: sectionFilter } : {}),
+                  basis: 'annual',
+                }).toString()}`}
+              >
+                <Button className="gap-2 bg-emerald-600 text-white hover:bg-emerald-700">
+                  <TrendingUp className="h-4 w-4" />
+                  Promote Passed Students
+                </Button>
+              </Link>
+            )}
+            <Button variant="outline" onClick={() => window.print()} className="gap-2">
+              <Printer className="h-4 w-4" />
+              Print All
+            </Button>
+          </div>
         )}
       </div>
 
