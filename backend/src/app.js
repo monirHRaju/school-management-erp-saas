@@ -30,6 +30,7 @@ const gradingRoutes = require('./routes/grading');
 const resultsRoutes = require('./routes/results');
 const resultSettingsRoutes = require('./routes/resultSettings');
 const reportsRoutes = require('./routes/reports');
+const promotionsRoutes = require('./routes/promotions');
 
 const app = express();
 
@@ -108,5 +109,6 @@ app.use('/api/grading', gradingRoutes);
 app.use('/api/results', resultsRoutes);
 app.use('/api/result-settings', resultSettingsRoutes);
 app.use('/api/reports', reportsRoutes);
+app.use('/api/promotions', promotionsRoutes);
 
 module.exports = app;

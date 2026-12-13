@@ -26,6 +26,7 @@ const AcademicSection = require('../models/AcademicSection');
 const AcademicSubject = require('../models/AcademicSubject');
 const AcademicShift = require('../models/AcademicShift');
 const AcademicGroup = require('../models/AcademicGroup');
+const PromotionBatch = require('../models/PromotionBatch');
 const SubscriptionPlan = require('../models/SubscriptionPlan');
 const SubscriptionOrder = require('../models/SubscriptionOrder');
 const SubscriptionLog = require('../models/SubscriptionLog');
@@ -339,6 +340,7 @@ router.delete('/schools/:id', superAdminAuth, async (req, res) => {
       AcademicSubject.deleteMany({ school_id: sid }),
       AcademicShift.deleteMany({ school_id: sid }),
       AcademicGroup.deleteMany({ school_id: sid }),
+      PromotionBatch.deleteMany({ school_id: sid }),
       Notice.deleteMany({ target: sid.toString() }),
       School.findByIdAndDelete(sid),
     ]);
