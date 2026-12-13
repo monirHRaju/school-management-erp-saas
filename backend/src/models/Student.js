@@ -1,5 +1,39 @@
 const mongoose = require('mongoose');
 
+const STUDENT_STATUSES = ['active', 'inactive', 'left', 'graduated'];
+
+const promotionHistorySchema = new mongoose.Schema(
+  {
+    batchId: { type: String, trim: true, default: '' },
+    fromSession: { type: String, trim: true, default: '' },
+    fromClass: { type: String, trim: true, default: '' },
+    fromSection: { type: String, trim: true, default: '' },
+    fromShift: { type: String, trim: true, default: '' },
+    fromGroup: { type: String, trim: true, default: '' },
+    fromRollNo: { type: String, trim: true, default: '' },
+    toSession: { type: String, trim: true, default: '' },
+    toClass: { type: String, trim: true, default: '' },
+    toSection: { type: String, trim: true, default: '' },
+    toShift: { type: String, trim: true, default: '' },
+    toGroup: { type: String, trim: true, default: '' },
+    toRollNo: { type: String, trim: true, default: '' },
+    action: {
+      type: String,
+      enum: ['promoted', 'repeated', 'graduated'],
+      required: true,
+    },
+    examBasis: { type: String, trim: true, default: '' },
+    totalMark: { type: Number },
+    gpa: { type: String, trim: true },
+    rank: { type: Number },
+    result: { type: String, trim: true },
+    note: { type: String, trim: true, default: '' },
+    promotedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
+    promotedAt: { type: Date, default: Date.now },
+  },
+  { _id: true }
+);
+
 const studentSchema = new mongoose.Schema(
   {
     school_id: { type: mongoose.Schema.Types.ObjectId, ref: 'School', required: true },
@@ -33,9 +67,10 @@ const studentSchema = new mongoose.Schema(
     rollNo: { type: String, trim: true },
     monthlyFee: { type: Number, min: 0 },
     admissionDate: { type: Date },
-    status: { type: String, enum: ['active', 'inactive', 'left'], default: 'active' },
+    status: { type: String, enum: STUDENT_STATUSES, default: 'active' },
     statusChangedAt: { type: Date },
     statusReason: { type: String, trim: true },
+    promotionHistory: { type: [promotionHistorySchema], default: [] },
   },
   {
     timestamps: true,
@@ -73,6 +108,7 @@ studentSchema.post('findOne', function (doc) {
 
 studentSchema.index({ school_id: 1 });
 studentSchema.index({ school_id: 1, class: 1, section: 1 });
+studentSchema.index({ school_id: 1, session: 1, class: 1 });
 studentSchema.index({ school_id: 1, status: 1 });
 studentSchema.index(
   { school_id: 1, studentId: 1 },
@@ -80,3 +116,4 @@ studentSchema.index(
 );
 
 module.exports = mongoose.model('Student', studentSchema);
+module.exports.STUDENT_STATUSES = STUDENT_STATUSES;

@@ -1,6 +1,7 @@
 const express = require('express');
 const mongoose = require('mongoose');
 const Student = require('../models/Student');
+const { STUDENT_STATUSES } = Student;
 const User = require('../models/User');
 const Fee = require('../models/Fee');
 const FeePayment = require('../models/FeePayment');
@@ -56,7 +57,7 @@ router.get('/', requireRole('admin', 'staff', 'accountant', 'teacher'), async (r
     // Default to 'active' unless caller explicitly requests 'all' or a specific status
     if (!status || status === '') {
       filter.status = 'active';
-    } else if (status !== 'all' && ['active', 'inactive', 'left'].includes(String(status))) {
+    } else if (status !== 'all' && STUDENT_STATUSES.includes(String(status))) {
       filter.status = String(status);
     }
 
@@ -466,10 +467,10 @@ router.patch('/:id/status', requireRole('admin', 'staff'), async (req, res) => {
       return res.status(400).json({ success: false, error: 'Invalid student id' });
     }
     const { status, reason } = req.body || {};
-    if (!status || !['active', 'inactive', 'left'].includes(status)) {
+    if (!status || !STUDENT_STATUSES.includes(status)) {
       return res.status(400).json({
         success: false,
-        error: "Status must be one of 'active', 'inactive', or 'left'",
+        error: "Status must be one of 'active', 'inactive', 'left', or 'graduated'",
       });
     }
 
@@ -667,7 +668,7 @@ router.post('/', requireRole('admin', 'staff'), async (req, res) => {
           ? Number(monthlyFee)
           : undefined,
       admissionDate: admissionDate ? new Date(admissionDate) : undefined,
-      status: status && ['active', 'inactive', 'left'].includes(status) ? status : 'active',
+      status: status && STUDENT_STATUSES.includes(status) ? status : 'active',
     });
 
     // Auto-create one-time fee records from class fee config
@@ -835,7 +836,7 @@ router.patch('/:id', requireRole('admin', 'staff'), async (req, res) => {
       update.monthlyFee = Number(monthlyFee);
     if (admissionDate !== undefined)
       update.admissionDate = admissionDate ? new Date(admissionDate) : undefined;
-    if (status !== undefined && ['active', 'inactive', 'left'].includes(status)) update.status = status;
+    if (status !== undefined && STUDENT_STATUSES.includes(status)) update.status = status;
 
     // Get old student to check if guardianPhone changed
     const oldStudent = guardianPhone !== undefined

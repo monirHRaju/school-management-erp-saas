@@ -29,6 +29,7 @@ const STATUS_OPTIONS: { value: Student['status']; label: string }[] = [
   { value: 'active', label: 'Active' },
   { value: 'inactive', label: 'Inactive' },
   { value: 'left', label: 'Left' },
+  { value: 'graduated', label: 'Graduated' },
 ];
 
 const GENDER_OPTIONS = ['Male', 'Female', 'Other'];

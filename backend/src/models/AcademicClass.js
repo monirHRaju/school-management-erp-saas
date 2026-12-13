@@ -10,6 +10,8 @@ const academicClassSchema = new mongoose.Schema(
     sessionFee: { type: Number, default: 0, min: 0 },
     transcriptFee: { type: Number, default: 0, min: 0 },
     tuitionFee: { type: Number, default: 0, min: 0 },
+    order: { type: Number, default: 0 },
+    nextClass: { type: String, trim: true, default: '' },
     status: { type: String, enum: ['active', 'inactive'], default: 'active' },
   },
   { timestamps: true }

@@ -796,6 +796,7 @@ export default function StudentReportPage() {
                 <option value="active">Active</option>
                 <option value="inactive">Inactive</option>
                 <option value="left">Left</option>
+                <option value="graduated">Graduated</option>
                 <option value="all">All Statuses</option>
               </select>
             </div>

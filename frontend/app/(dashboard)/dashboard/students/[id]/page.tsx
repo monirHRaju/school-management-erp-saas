@@ -282,6 +282,8 @@ export default function StudentProfilePage() {
           ? 'Student activated.'
           : newStatus === 'inactive'
           ? 'Student made inactive.'
+          : newStatus === 'graduated'
+          ? 'Student marked as graduated.'
           : 'Student marked as left.'
       );
       await fetchProfile();
@@ -485,7 +487,9 @@ export default function StudentProfilePage() {
                       'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300',
                     s.status === 'inactive' &&
                       'bg-amber-500/15 text-amber-700 dark:text-amber-300',
-                    s.status === 'left' && 'bg-destructive/15 text-destructive'
+                    s.status === 'left' && 'bg-destructive/15 text-destructive',
+                    s.status === 'graduated' &&
+                      'bg-violet-500/15 text-violet-700 dark:text-violet-300'
                   )}
                 >
                   {s.status}
@@ -862,12 +866,13 @@ export default function StudentProfilePage() {
                   <div>
                     <p className="text-sm font-medium">Change Student Status (Soft Delete)</p>
                     <p className="text-xs text-muted-foreground">
-                      Making a student <strong>Inactive</strong> or <strong>Left</strong> keeps all fee,
-                      payment, attendance, and exam records intact while hiding them from active lists.
+                      Making a student <strong>Inactive</strong>, <strong>Left</strong>, or{' '}
+                      <strong>Graduated</strong> keeps all fee, payment, attendance, and exam records
+                      intact while excluding them from active lists.
                     </p>
                   </div>
-                  <div className="flex items-center gap-2 shrink-0">
-                    {(['active', 'inactive', 'left'] as const).map((st) => (
+                  <div className="flex flex-wrap items-center gap-2 shrink-0">
+                    {(['active', 'inactive', 'left', 'graduated'] as const).map((st) => (
                       <Button
                         key={st}
                         type="button"

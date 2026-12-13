@@ -1,6 +1,7 @@
 const express = require('express');
 const mongoose = require('mongoose');
 const Student = require('../models/Student');
+const { STUDENT_STATUSES } = Student;
 const Fee = require('../models/Fee');
 const authMiddleware = require('../middleware/auth');
 const requireRole = require('../middleware/requireRole');
@@ -49,7 +50,7 @@ router.get(
 
       if (!status || status === '') {
         filter.status = 'active';
-      } else if (status !== 'all' && ['active', 'inactive', 'left'].includes(String(status))) {
+      } else if (status !== 'all' && STUDENT_STATUSES.includes(String(status))) {
         filter.status = String(status);
       }
 

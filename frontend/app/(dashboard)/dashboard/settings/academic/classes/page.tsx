@@ -37,6 +37,8 @@ interface AcademicClass {
   sessionFee: number;
   transcriptFee: number;
   tuitionFee: number;
+  order?: number;
+  nextClass?: string;
   status: 'active' | 'inactive';
 }
 
@@ -48,6 +50,8 @@ const emptyForm = {
   sessionFee: '',
   transcriptFee: '',
   tuitionFee: '',
+  order: '',
+  nextClass: '',
   status: 'active' as 'active' | 'inactive',
 };
 
@@ -116,6 +120,8 @@ export default function ClassesPage() {
       sessionFee: item.sessionFee ? String(item.sessionFee) : '',
       transcriptFee: item.transcriptFee ? String(item.transcriptFee) : '',
       tuitionFee: item.tuitionFee ? String(item.tuitionFee) : '',
+      order: item.order != null ? String(item.order) : '',
+      nextClass: item.nextClass ?? '',
       status: item.status,
     });
     setDialogOpen(true);
@@ -133,6 +139,8 @@ export default function ClassesPage() {
         sessionFee: Number(form.sessionFee) || 0,
         transcriptFee: Number(form.transcriptFee) || 0,
         tuitionFee: Number(form.tuitionFee) || 0,
+        order: form.order.trim() !== '' ? Number(form.order) || 0 : 0,
+        nextClass: form.nextClass.trim(),
         status: form.status,
       };
       if (editing) {
@@ -226,7 +234,9 @@ export default function ClassesPage() {
           <thead>
             <tr className="border-b bg-muted/50">
               <th className="px-4 py-3 text-left font-medium">#</th>
+              <th className="px-4 py-3 text-center font-medium">Order</th>
               <th className="px-4 py-3 text-left font-medium">Class Name</th>
+              <th className="px-4 py-3 text-left font-medium">Next Class</th>
               <th className="px-4 py-3 text-right font-medium">Admission Fee</th>
               <th className="px-4 py-3 text-right font-medium">Exam Fee</th>
               <th className="px-4 py-3 text-right font-medium">ID Card Fee</th>
@@ -240,13 +250,13 @@ export default function ClassesPage() {
           <tbody>
             {loading ? (
               <tr>
-                <td colSpan={isAdmin ? 10 : 9} className="py-12 text-center">
+                <td colSpan={isAdmin ? 12 : 11} className="py-12 text-center">
                   <Loader2 className="h-6 w-6 animate-spin mx-auto text-muted-foreground" />
                 </td>
               </tr>
             ) : items.length === 0 ? (
               <tr>
-                <td colSpan={isAdmin ? 10 : 9} className="py-12 text-center text-muted-foreground">
+                <td colSpan={isAdmin ? 12 : 11} className="py-12 text-center text-muted-foreground">
                   No classes found.
                 </td>
               </tr>
@@ -254,7 +264,11 @@ export default function ClassesPage() {
               items.map((item, idx) => (
                 <tr key={item._id} className="border-b last:border-0 hover:bg-muted/30 transition-colors">
                   <td className="px-4 py-3 text-muted-foreground">{idx + 1}</td>
+                  <td className="px-4 py-3 text-center text-muted-foreground">{item.order ?? 0}</td>
                   <td className="px-4 py-3 font-medium">{item.name}</td>
+                  <td className="px-4 py-3 text-muted-foreground">
+                    {item.nextClass || <span>—</span>}
+                  </td>
                   <td className="px-4 py-3 text-right">{item.admissionFee > 0 ? item.admissionFee.toLocaleString() : <span className="text-muted-foreground">—</span>}</td>
                   <td className="px-4 py-3 text-right">{item.examFee > 0 ? item.examFee.toLocaleString() : <span className="text-muted-foreground">—</span>}</td>
                   <td className="px-4 py-3 text-right">{item.idCardFee > 0 ? item.idCardFee.toLocaleString() : <span className="text-muted-foreground">—</span>}</td>
@@ -314,6 +328,30 @@ export default function ClassesPage() {
                   />
                 </div>
               ))}
+              <div className="space-y-2">
+                <Label>Class Order</Label>
+                <Input
+                  type="number"
+                  placeholder="e.g. 1, 2, 3..."
+                  value={form.order}
+                  onChange={(e) => setForm((f) => ({ ...f, order: e.target.value }))}
+                />
+              </div>
+              <div className="space-y-2">
+                <Label>Next Class (for Promotion)</Label>
+                <select
+                  value={form.nextClass}
+                  onChange={(e) => setForm((f) => ({ ...f, nextClass: e.target.value }))}
+                  className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
+                >
+                  <option value="">None (Final / Graduating Class)</option>
+                  {items
+                    .filter((c) => !editing || c._id !== editing._id)
+                    .map((c) => (
+                      <option key={c._id} value={c.name}>{c.name}</option>
+                    ))}
+                </select>
+              </div>
               <div className="space-y-2">
                 <Label>Status</Label>
                 <select

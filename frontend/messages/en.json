@@ -277,6 +277,7 @@
     "active": "Active",
     "inactive": "Inactive",
     "left": "Left",
+    "graduated": "Graduated",
     "loadingStudents": "Loading students…",
     "noStudentsYet": "No students yet",
     "addFirstStudent": "Add your first student to get started.",

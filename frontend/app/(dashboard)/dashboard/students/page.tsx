@@ -62,7 +62,15 @@ const STATUS_OPTIONS: { value: Student['status']; label: string }[] = [
   { value: 'active', label: 'Active' },
   { value: 'inactive', label: 'Inactive' },
   { value: 'left', label: 'Left' },
+  { value: 'graduated', label: 'Graduated' },
 ];
+
+const STATUS_BADGE_CLASSES: Record<Student['status'], string> = {
+  active: 'bg-primary/10 text-primary',
+  inactive: 'bg-muted text-muted-foreground',
+  left: 'bg-destructive/10 text-destructive',
+  graduated: 'bg-violet-500/15 text-violet-700 dark:text-violet-300',
+};
 
 function DetailRow({ label, value }: { label: string; value?: string | number | null }) {
   const display = value === undefined || value === null || value === '' ? '—' : String(value);
@@ -525,12 +533,10 @@ export default function StudentsPage() {
                           <span
                             className={cn(
                               'inline-flex rounded-full px-2 py-0.5 text-xs font-medium',
-                              s.status === 'active' && 'bg-primary/10 text-primary',
-                              s.status === 'inactive' && 'bg-muted text-muted-foreground',
-                              s.status === 'left' && 'bg-destructive/10 text-destructive'
+                              STATUS_BADGE_CLASSES[s.status] ?? 'bg-muted text-muted-foreground'
                             )}
                           >
-                            {t(s.status === 'active' ? 'active' : s.status === 'inactive' ? 'inactive' : 'left')}
+                            {t(s.status)}
                           </span>
                         </TableCell>
                         <TableCell className="text-right">
@@ -638,12 +644,10 @@ export default function StudentsPage() {
                               <span
                                 className={cn(
                                   'rounded-full px-2 py-0.5 text-xs font-medium',
-                                  s.status === 'active' && 'bg-primary/10 text-primary',
-                                  s.status === 'inactive' && 'bg-muted text-muted-foreground',
-                                  s.status === 'left' && 'bg-destructive/10 text-destructive'
+                                  STATUS_BADGE_CLASSES[s.status] ?? 'bg-muted text-muted-foreground'
                                 )}
                               >
-                                {t(s.status === 'active' ? 'active' : s.status === 'inactive' ? 'inactive' : 'left')}
+                                {t(s.status)}
                               </span>
                             </div>
                           </div>
@@ -791,7 +795,7 @@ export default function StudentsPage() {
                 <DetailRow label={t('admissionDate')} value={detailsStudent.admissionDate ? new Date(detailsStudent.admissionDate).toLocaleDateString() : undefined} />
                 <DetailRow
                   label={t('status')}
-                  value={t(detailsStudent.status === 'active' ? 'active' : detailsStudent.status === 'inactive' ? 'inactive' : 'left')}
+                  value={t(detailsStudent.status)}
                 />
               </div>
             </div>

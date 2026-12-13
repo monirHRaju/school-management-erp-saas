@@ -1,3 +1,31 @@
+export type StudentStatus = 'active' | 'inactive' | 'left' | 'graduated';
+
+export interface StudentPromotionRecord {
+  _id?: string;
+  batchId?: string;
+  fromSession?: string;
+  fromClass?: string;
+  fromSection?: string;
+  fromShift?: string;
+  fromGroup?: string;
+  fromRollNo?: string;
+  toSession?: string;
+  toClass?: string;
+  toSection?: string;
+  toShift?: string;
+  toGroup?: string;
+  toRollNo?: string;
+  action: 'promoted' | 'repeated' | 'graduated';
+  examBasis?: string;
+  totalMark?: number;
+  gpa?: string;
+  rank?: number;
+  result?: string;
+  note?: string;
+  promotedBy?: string;
+  promotedAt?: string;
+}
+
 export interface Student {
   _id: string;
   school_id: string;
@@ -31,9 +59,10 @@ export interface Student {
   rollNo?: string;
   monthlyFee?: number;
   admissionDate?: string;
-  status: 'active' | 'inactive' | 'left';
+  status: StudentStatus;
   statusChangedAt?: string;
   statusReason?: string;
+  promotionHistory?: StudentPromotionRecord[];
   createdAt?: string;
   updatedAt?: string;
 }
@@ -69,7 +98,7 @@ export interface StudentFormData {
   rollNo?: string;
   monthlyFee?: string;
   admissionDate?: string;
-  status: 'active' | 'inactive' | 'left';
+  status: StudentStatus;
 }
 
 export interface StudentProfileFeeRecord {
@@ -171,7 +200,7 @@ export interface StudentProfileData {
     section?: string;
     rollNo?: string;
     photoUrl?: string;
-    status: 'active' | 'inactive' | 'left';
+    status: StudentStatus;
   }[];
   counts: {
     fees: number;

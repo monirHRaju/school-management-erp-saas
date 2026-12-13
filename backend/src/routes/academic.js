@@ -109,7 +109,7 @@ router.get('/classes', requireRole(...READ_ROLES), async (req, res) => {
     const filter = { school_id: schoolObjId(req) };
     if (req.query.status) filter.status = req.query.status;
     applySearch(filter, req.query.q);
-    const data = await AcademicClass.find(filter).sort({ name: 1 }).lean();
+    const data = await AcademicClass.find(filter).sort({ order: 1, name: 1 }).lean();
     res.json({ success: true, data });
   } catch (err) {
     res.status(500).json({ success: false, error: err.message });
@@ -118,12 +118,13 @@ router.get('/classes', requireRole(...READ_ROLES), async (req, res) => {
 
 router.post('/classes', requireRole('admin'), async (req, res) => {
   try {
-    const { name, admissionFee, examFee, idCardFee, sessionFee, transcriptFee, tuitionFee, status } = req.body;
+    const { name, admissionFee, examFee, idCardFee, sessionFee, transcriptFee, tuitionFee, order, nextClass, status } = req.body;
     if (!name?.trim()) return res.status(400).json({ success: false, error: 'Name is required' });
     const quota = await checkQuota(req.schoolId, 'classes', 1);
     if (!quota.allowed) {
       return res.status(403).json({ success: false, code: quota.code, metric: quota.metric, error: quota.error });
     }
+    const parsedOrder = Number(order);
     const doc = await AcademicClass.create({
       school_id: schoolObjId(req),
       name: name.trim(),
@@ -133,6 +134,8 @@ router.post('/classes', requireRole('admin'), async (req, res) => {
       sessionFee: Number(sessionFee) || 0,
       transcriptFee: Number(transcriptFee) || 0,
       tuitionFee: Number(tuitionFee) || 0,
+      order: Number.isFinite(parsedOrder) ? parsedOrder : 0,
+      nextClass: nextClass !== undefined ? String(nextClass).trim() : '',
       status: status || 'active',
     });
     res.status(201).json({ success: true, data: doc });
@@ -145,7 +148,7 @@ router.post('/classes', requireRole('admin'), async (req, res) => {
 router.patch('/classes/:id', requireRole('admin'), async (req, res) => {
   try {
     if (!mongoose.isValidObjectId(req.params.id)) return res.status(400).json({ success: false, error: 'Invalid id' });
-    const { name, admissionFee, examFee, idCardFee, sessionFee, transcriptFee, tuitionFee, status } = req.body;
+    const { name, admissionFee, examFee, idCardFee, sessionFee, transcriptFee, tuitionFee, order, nextClass, status } = req.body;
     const update = {};
     if (name !== undefined) update.name = name.trim();
     if (admissionFee !== undefined) update.admissionFee = Number(admissionFee) || 0;
@@ -154,6 +157,11 @@ router.patch('/classes/:id', requireRole('admin'), async (req, res) => {
     if (sessionFee !== undefined) update.sessionFee = Number(sessionFee) || 0;
     if (transcriptFee !== undefined) update.transcriptFee = Number(transcriptFee) || 0;
     if (tuitionFee !== undefined) update.tuitionFee = Number(tuitionFee) || 0;
+    if (order !== undefined) {
+      const parsedOrder = Number(order);
+      update.order = Number.isFinite(parsedOrder) ? parsedOrder : 0;
+    }
+    if (nextClass !== undefined) update.nextClass = String(nextClass).trim();
     if (status !== undefined) update.status = status;
     const doc = await AcademicClass.findOneAndUpdate(
       { _id: req.params.id, school_id: schoolObjId(req) },

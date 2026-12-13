@@ -49,7 +49,7 @@ router.get('/', requireRole('admin', 'staff', 'accountant', 'teacher'), async (r
     if (hasNewData) {
       // Aggregate from new models
       const [classes, sections, shifts, groups, subjects] = await Promise.all([
-        AcademicClass.find({ school_id: schoolObjId, status: 'active' }).sort({ name: 1 }).lean(),
+        AcademicClass.find({ school_id: schoolObjId, status: 'active' }).sort({ order: 1, name: 1 }).lean(),
         AcademicSection.find({ school_id: schoolObjId, status: 'active' }).sort({ name: 1 }).lean(),
         AcademicShift.find({ school_id: schoolObjId, status: 'active' }).sort({ name: 1 }).lean(),
         AcademicGroup.find({ school_id: schoolObjId, status: 'active' }).sort({ name: 1 }).lean(),
