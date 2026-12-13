@@ -12,6 +12,7 @@ const STATUS_LABELS: Record<Student['status'], string> = {
   active: 'Active',
   inactive: 'Inactive',
   left: 'Left',
+  graduated: 'Graduated',
 };
 
 export function printStudentAdmissionForm(
