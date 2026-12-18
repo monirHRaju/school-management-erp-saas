@@ -6,7 +6,11 @@ const mongoose = require('mongoose');
 const authMiddleware = require('../middleware/auth');
 const requireRole = require('../middleware/requireRole');
 const { requireActiveTenant, requireFeature } = require('../middleware/planGate');
-const cloudinary = require('../utils/cloudinary');
+const {
+  uploadBase64Image,
+  deleteR2ImageByUrl,
+  StorageError,
+} = require('../utils/r2Storage');
 const { sanitizeHtml, sanitizeUrl } = require('../utils/sanitizeHtml');
 const School = require('../models/School');
 const SchoolNotice = require('../models/SchoolNotice');
@@ -88,7 +92,7 @@ router.get('/overview', async (req, res) => {
 router.put('/settings', async (req, res) => {
   try {
     const schoolId = req.schoolId;
-    await ensureSiteSettings(schoolId);
+    const prevSettings = await ensureSiteSettings(schoolId);
     const body = req.body || {};
     const update = {};
 
@@ -227,6 +231,19 @@ router.put('/settings', async (req, res) => {
       { new: true, runValidators: true }
     ).lean();
 
+    // Clean up replaced website branding/SEO/about R2 images
+    const prevUrls = [
+      [prevSettings?.logoUrl, update.logoUrl],
+      [prevSettings?.faviconUrl, update.faviconUrl],
+      [prevSettings?.about?.imageUrl, update.about?.imageUrl],
+      [prevSettings?.seo?.ogImageUrl, update.seo?.ogImageUrl],
+    ];
+    for (const [oldUrl, nextUrl] of prevUrls) {
+      if (oldUrl && nextUrl !== undefined && oldUrl !== nextUrl) {
+        await deleteR2ImageByUrl(oldUrl);
+      }
+    }
+
     invalidatePublicSiteCache(schoolId);
     res.json({ success: true, data: updated });
   } catch (err) {
@@ -234,7 +251,7 @@ router.put('/settings', async (req, res) => {
   }
 });
 
-// POST /api/website/upload — upload website image to Cloudinary
+// POST /api/website/upload — upload website image to Cloudflare R2
 router.post('/upload', async (req, res) => {
   try {
     const { image, folder = 'general' } = req.body || {};
@@ -245,32 +262,33 @@ router.post('/upload', async (req, res) => {
       return res.status(400).json({ success: false, error: 'Only image uploads are allowed' });
     }
 
-    const base64Part = image.includes(',') ? image.split(',')[1] : image;
-    const byteLength = Buffer.byteLength(base64Part, 'base64');
-    if (byteLength > MAX_UPLOAD_BYTES) {
-      return res.status(400).json({ success: false, error: 'Image size must not exceed 2MB' });
-    }
-
-    if (!process.env.CLOUDINARY_URL) {
-      return res
-        .status(500)
-        .json({ success: false, error: 'CLOUDINARY_URL is not configured on the server' });
-    }
-
     const safeSubfolder = String(folder).replace(/[^a-z0-9_-]/gi, '').slice(0, 30) || 'general';
-    const uploadResult = await cloudinary.uploader.upload(image, {
-      folder: `school-management/website/${req.schoolId}/${safeSubfolder}`,
-      transformation: [{ width: 1600, height: 1200, crop: 'limit' }, { quality: 'auto', fetch_format: 'auto' }],
+    const uploadResult = await uploadBase64Image(image, {
+      schoolId: req.schoolId,
+      category: 'website',
+      subfolder: safeSubfolder,
+      maxWidth: 1600,
+      maxHeight: 1200,
+      maxInputBytes: MAX_UPLOAD_BYTES,
+      quality: 82,
     });
 
     res.json({
       success: true,
       data: {
-        url: uploadResult.secure_url,
-        publicId: uploadResult.public_id,
+        url: uploadResult.url,
+        publicId: uploadResult.key,
       },
     });
   } catch (err) {
+    if (err instanceof StorageError) {
+      return res.status(err.statusCode).json({
+        success: false,
+        error: err.message,
+        ...(err.code ? { code: err.code } : {}),
+        ...(err.metric ? { metric: err.metric } : {}),
+      });
+    }
     res.status(500).json({ success: false, error: err.message });
   }
 });
@@ -279,7 +297,11 @@ router.post('/upload', async (req, res) => {
  * Parameterized CRUD factory for school-scoped website collections so all 6
  * content resources share identical tenant isolation, sorting, and cache invalidation.
  */
-function mountResourceCrud(path, Model, { sort = { order: 1, createdAt: -1 }, filterKeys = [], preparePayload }) {
+function mountResourceCrud(
+  path,
+  Model,
+  { sort = { order: 1, createdAt: -1 }, filterKeys = [], imageFields = [], preparePayload }
+) {
   // LIST
   router.get(`/${path}`, async (req, res) => {
     try {
@@ -319,9 +341,15 @@ function mountResourceCrud(path, Model, { sort = { order: 1, createdAt: -1 }, fi
       if (!existing) {
         return res.status(404).json({ success: false, error: 'Item not found' });
       }
+      const oldImages = imageFields.map((f) => [f, existing[f]]).filter(([, v]) => Boolean(v));
       const payload = await preparePayload(req.body || {}, req, existing);
       Object.assign(existing, payload);
       await existing.save();
+      for (const [field, oldUrl] of oldImages) {
+        if (existing[field] !== oldUrl) {
+          await deleteR2ImageByUrl(oldUrl);
+        }
+      }
       invalidatePublicSiteCache(req.schoolId);
       res.json({ success: true, data: existing });
     } catch (err) {
@@ -340,6 +368,11 @@ function mountResourceCrud(path, Model, { sort = { order: 1, createdAt: -1 }, fi
       if (!deleted) {
         return res.status(404).json({ success: false, error: 'Item not found' });
       }
+      for (const field of imageFields) {
+        if (deleted[field]) {
+          await deleteR2ImageByUrl(deleted[field]);
+        }
+      }
       invalidatePublicSiteCache(req.schoolId);
       res.json({ success: true, message: 'Deleted' });
     } catch (err) {
@@ -356,6 +389,7 @@ function badRequest(msg) {
 
 mountResourceCrud('slides', SiteSlide, {
   sort: { order: 1, createdAt: -1 },
+  imageFields: ['imageUrl'],
   preparePayload: async (b, _req, existing) => {
     const imageUrl = b.imageUrl !== undefined ? sanitizeUrl(b.imageUrl) : existing?.imageUrl;
     if (!imageUrl) throw badRequest('Valid imageUrl is required');
@@ -376,6 +410,7 @@ mountResourceCrud('slides', SiteSlide, {
 mountResourceCrud('people', SitePerson, {
   sort: { order: 1, createdAt: 1 },
   filterKeys: ['type'],
+  imageFields: ['photoUrl'],
   preparePayload: async (b, _req, existing) => {
     const type = b.type !== undefined ? b.type : existing?.type;
     if (!SitePerson.PERSON_TYPES.includes(type)) {
@@ -415,6 +450,7 @@ mountResourceCrud('people', SitePerson, {
 mountResourceCrud('posts', SitePost, {
   sort: { isPinned: -1, publishedAt: -1, createdAt: -1 },
   filterKeys: ['type'],
+  imageFields: ['coverImageUrl'],
   preparePayload: async (b, req, existing) => {
     const type = b.type !== undefined ? b.type : existing?.type || 'notice';
     if (!SitePost.POST_TYPES.includes(type)) {
@@ -453,6 +489,7 @@ mountResourceCrud('posts', SitePost, {
 mountResourceCrud('gallery', SiteGalleryItem, {
   sort: { order: 1, createdAt: -1 },
   filterKeys: ['mediaType', 'album'],
+  imageFields: ['imageUrl'],
   preparePayload: async (b, _req, existing) => {
     const mediaType = b.mediaType !== undefined ? b.mediaType : existing?.mediaType || 'photo';
     if (!['photo', 'video'].includes(mediaType)) {
@@ -504,6 +541,7 @@ mountResourceCrud('links', SiteLink, {
 
 mountResourceCrud('pages', SitePage, {
   sort: { order: 1, createdAt: 1 },
+  imageFields: ['coverImageUrl'],
   preparePayload: async (b, req, existing) => {
     const title = b.title !== undefined ? String(b.title).trim() : existing?.title;
     if (!title) throw badRequest('title is required');

@@ -78,18 +78,21 @@ This guide walks you through hosting the app so you can test it in different env
 
 ---
 
-## 5. Optional: Student Photo Uploads (Cloudinary)
+## 5. Image Uploads (Cloudflare R2)
 
-The backend uses **Cloudinary** for student photos. For production:
+The backend uses **Cloudflare R2** (with `sharp` WebP compression) for student photos, user profile photos, and school logos:
 
-1. [cloudinary.com](https://cloudinary.com) → create account → get **Cloud Name**, **API Key**, **API Secret**.
-2. In **Render** → backend service → **Environment** add (if your backend expects them):
-   - `CLOUDINARY_CLOUD_NAME`
-   - `CLOUDINARY_API_KEY`
-   - `CLOUDINARY_API_SECRET`
-3. Restart/redeploy the backend.
-
-If these are missing, photo upload may fail; the rest of the app will still run.
+1. In [Cloudflare Dashboard](https://dash.cloudflare.com) → **R2 Object Storage** → Create a bucket (e.g. `school-erp-media`).
+2. Under bucket **Settings**, attach a **Custom Domain** (recommended, e.g. `https://media.yourdomain.com`) or enable the **`r2.dev` Public Development URL**.
+3. Go to **Manage R2 API Tokens** → Create an API token with **Object Read & Write** permissions scoped to your bucket.
+4. Set these environment variables on your backend:
+   - `R2_ACCOUNT_ID`
+   - `R2_ACCESS_KEY_ID`
+   - `R2_SECRET_ACCESS_KEY`
+   - `R2_BUCKET_NAME`
+   - `R2_PUBLIC_URL` (no trailing slash, e.g. `https://media.yourdomain.com`)
+5. If using a custom domain (not `*.r2.dev`), also set `NEXT_PUBLIC_R2_PUBLIC_URL=https://media.yourdomain.com` in your frontend environment so Next.js `<Image>` allows that hostname.
+6. Restart/redeploy the backend (and frontend if `NEXT_PUBLIC_R2_PUBLIC_URL` was added).
 
 ---
 
@@ -101,7 +104,7 @@ If these are missing, photo upload may fail; the rest of the app will still run.
 | 2 | Render | New Web Service from repo, root `backend`, set env vars, get backend URL |
 | 3 | Vercel | New project from repo, root `frontend`, set `NEXT_PUBLIC_API_URL` = backend URL |
 | 4 | Render | Set `FRONTEND_URL` = Vercel URL |
-| 5 | (Optional) | Cloudinary env vars on Render |
+| 5 | Cloudflare R2 | Create R2 bucket + token, set `R2_*` env vars on backend |
 
 ---
 

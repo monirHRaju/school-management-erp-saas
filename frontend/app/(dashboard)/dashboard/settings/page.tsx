@@ -266,7 +266,7 @@ export default function SettingsPage() {
         const dataUrl = await toBase64(logoFile);
         const uploadRes = await apiRequest<{ success: boolean; data?: { url: string }; error?: string }>(
           '/api/students/photo',
-          { method: 'POST', body: JSON.stringify({ image: dataUrl }), token }
+          { method: 'POST', body: JSON.stringify({ image: dataUrl, type: 'logo' }), token }
         );
         if (!uploadRes.success || !uploadRes.data) {
           throw new Error(uploadRes.error || 'Logo upload failed');

@@ -12,6 +12,7 @@ const AcademicClass = require('../models/AcademicClass');
 const authMiddleware = require('../middleware/auth');
 const requireRole = require('../middleware/requireRole');
 const { findOrCreateGuardian, linkStudent, unlinkStudent } = require('../services/guardianService');
+const { deleteR2ImageByUrl } = require('../utils/r2Storage');
 
 const {
   requireActiveTenant,
@@ -838,9 +839,9 @@ router.patch('/:id', requireRole('admin', 'staff'), async (req, res) => {
       update.admissionDate = admissionDate ? new Date(admissionDate) : undefined;
     if (status !== undefined && STUDENT_STATUSES.includes(status)) update.status = status;
 
-    // Get old student to check if guardianPhone changed
-    const oldStudent = guardianPhone !== undefined
-      ? await Student.findOne({ _id: req.params.id, school_id: new mongoose.Types.ObjectId(req.schoolId) }).select('guardianPhone guardianName').lean()
+    // Get old student to check if guardianPhone or photoUrl changed
+    const oldStudent = (guardianPhone !== undefined || photoUrl !== undefined)
+      ? await Student.findOne({ _id: req.params.id, school_id: new mongoose.Types.ObjectId(req.schoolId) }).select('guardianPhone guardianName photoUrl').lean()
       : null;
 
     const student = await Student.findOneAndUpdate(
@@ -850,6 +851,10 @@ router.patch('/:id', requireRole('admin', 'staff'), async (req, res) => {
     ).lean();
     if (!student) {
       return res.status(404).json({ success: false, error: 'Student not found' });
+    }
+
+    if (oldStudent?.photoUrl && update.photoUrl !== undefined && oldStudent.photoUrl !== update.photoUrl) {
+      await deleteR2ImageByUrl(oldStudent.photoUrl);
     }
 
     // Re-link guardian if phone changed
@@ -992,6 +997,10 @@ router.delete('/:id', requireRole('admin'), async (req, res) => {
     ]);
 
     await Student.deleteOne({ _id: studentId, school_id: schoolId });
+
+    if (student.photoUrl) {
+      await deleteR2ImageByUrl(student.photoUrl);
+    }
 
     res.json({
       success: true,

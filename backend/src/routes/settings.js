@@ -7,6 +7,7 @@ const requireRole = require('../middleware/requireRole');
 const { requireActiveTenant, requireFeature, hasFeature } = require('../middleware/planGate');
 const { getTenantEntitlements, invalidateSchoolCache } = require('../services/entitlements');
 const { SETTING_DEFINITIONS, SETTING_KEYS } = require('../config/subscriptionConfig');
+const { deleteR2ImageByUrl } = require('../utils/r2Storage');
 
 const router = express.Router();
 router.use(authMiddleware);
@@ -35,10 +36,12 @@ router.patch('/', requireRole('admin'), async (req, res) => {
     if (contact !== undefined) update.contact = contact ? contact.trim() : '';
     if (address !== undefined) update.address = address ? address.trim() : '';
 
+    let oldLogoUrl = null;
     if (logoUrl !== undefined) {
       const nextLogo = logoUrl ? logoUrl.trim() : '';
+      const current = await School.findById(req.schoolId).select('logoUrl').lean();
+      oldLogoUrl = current?.logoUrl || null;
       if (nextLogo) {
-        const current = await School.findById(req.schoolId).select('logoUrl').lean();
         if (!current || current.logoUrl !== nextLogo) {
           const canBrand = await hasFeature(req.schoolId, 'customBranding');
           if (!canBrand) {
@@ -61,6 +64,9 @@ router.patch('/', requireRole('admin'), async (req, res) => {
     ).select('name nameBn slug contact address logoUrl').lean();
 
     if (!school) return res.status(404).json({ success: false, error: 'School not found' });
+    if (oldLogoUrl && update.logoUrl !== undefined && oldLogoUrl !== update.logoUrl) {
+      await deleteR2ImageByUrl(oldLogoUrl);
+    }
     invalidateSchoolCache(req.schoolId);
     res.json({ success: true, data: school });
   } catch (err) {

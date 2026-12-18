@@ -5,8 +5,9 @@ process.env.NODE_ENV = 'test';
 const path = require('path');
 require('dotenv').config({ path: path.join(__dirname, '..', '.env') });
 
-// Never hit the real SMS gateway during automated tests unless explicitly stubbed
+// Never hit the real SMS gateway or live Cloudflare R2 bucket during automated tests unless explicitly stubbed
 process.env.SMS_TOKEN = '';
+process.env.R2_ACCOUNT_ID = '';
 
 const mongoose = require('mongoose');
 const app = require('../src/app');

@@ -2,12 +2,18 @@
 
 const express = require('express');
 const mongoose = require('mongoose');
-const cloudinary = require('../utils/cloudinary');
+const {
+  uploadBase64Image,
+  deleteR2ImageByUrl,
+  StorageError,
+} = require('../utils/r2Storage');
 const User = require('../models/User');
 const authMiddleware = require('../middleware/auth');
 
 const router = express.Router();
 router.use(authMiddleware);
+
+const MAX_PROFILE_PHOTO_SIZE = 2 * 1024 * 1024; // 2 MB input limit
 
 // ── GET /api/profile — get own profile ───────────────────────────────────────
 router.get('/', async (req, res) => {
@@ -35,6 +41,7 @@ router.patch('/', async (req, res) => {
       photoBase64,
     } = req.body;
 
+    const schoolObjectId = new mongoose.Types.ObjectId(req.schoolId);
     const update = {};
 
     if (name !== undefined && name.trim()) update.name = name.trim();
@@ -49,19 +56,30 @@ router.patch('/', async (req, res) => {
     if (subjects !== undefined) update.subjects = Array.isArray(subjects) ? subjects.filter(Boolean) : [];
     if (joiningDate !== undefined) update.joiningDate = joiningDate ? new Date(joiningDate) : undefined;
 
-    // Photo upload via Cloudinary
+    let previousPhotoUrl = null;
+
+    // Photo upload via Cloudflare R2
     if (photoBase64) {
-      if (!process.env.CLOUDINARY_URL) {
-        return res.status(500).json({ success: false, error: 'CLOUDINARY_URL is not configured' });
+      const existingUser = await User.findOne({
+        _id: req.user._id,
+        school_id: schoolObjectId,
+      })
+        .select('photoUrl')
+        .lean();
+
+      if (!existingUser) {
+        return res.status(404).json({ success: false, error: 'User not found' });
       }
-      const result = await cloudinary.uploader.upload(photoBase64, {
-        folder: `school-management/profiles/${req.schoolId}`,
-        transformation: [
-          { width: 400, height: 400, crop: 'limit' },
-          { quality: 'auto:low', fetch_format: 'auto' },
-        ],
+      previousPhotoUrl = existingUser.photoUrl || null;
+
+      const result = await uploadBase64Image(photoBase64, {
+        schoolId: req.schoolId,
+        category: 'profiles',
+        maxWidth: 400,
+        maxHeight: 400,
+        maxInputBytes: MAX_PROFILE_PHOTO_SIZE,
       });
-      update.photoUrl = result.secure_url;
+      update.photoUrl = result.url;
     }
 
     if (Object.keys(update).length === 0) {
@@ -69,16 +87,28 @@ router.patch('/', async (req, res) => {
     }
 
     const user = await User.findOneAndUpdate(
-      { _id: req.user._id, school_id: new mongoose.Types.ObjectId(req.schoolId) },
+      { _id: req.user._id, school_id: schoolObjectId },
       { $set: update },
       { new: true, runValidators: true }
     ).lean();
 
     if (!user) return res.status(404).json({ success: false, error: 'User not found' });
 
+    if (previousPhotoUrl && update.photoUrl && previousPhotoUrl !== update.photoUrl) {
+      await deleteR2ImageByUrl(previousPhotoUrl);
+    }
+
     delete user.passwordHash;
     res.json({ success: true, data: user });
   } catch (err) {
+    if (err instanceof StorageError) {
+      return res.status(err.statusCode).json({
+        success: false,
+        error: err.message,
+        ...(err.code ? { code: err.code } : {}),
+        ...(err.metric ? { metric: err.metric } : {}),
+      });
+    }
     res.status(500).json({ success: false, error: err.message });
   }
 });

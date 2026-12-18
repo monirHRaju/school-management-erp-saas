@@ -1,54 +1,72 @@
+'use strict';
+
 const express = require('express');
 const authMiddleware = require('../middleware/auth');
 const requireRole = require('../middleware/requireRole');
-const { requireActiveTenant } = require('../middleware/planGate');
-const cloudinary = require('../utils/cloudinary');
+const { requireActiveTenant, hasFeature } = require('../middleware/planGate');
+const { uploadBase64Image, StorageError } = require('../utils/r2Storage');
 
 const router = express.Router();
 
-const MAX_PHOTO_SIZE = 200 * 1024; // 200 KB
+const MAX_STUDENT_PHOTO_SIZE = 500 * 1024; // 500 KB input limit
+const MAX_LOGO_SIZE = 2 * 1024 * 1024; // 2 MB input limit
 
 router.use(authMiddleware);
 router.use(requireActiveTenant());
 router.use(requireRole('admin', 'staff'));
 
-// POST /api/students/photo - upload student photo and return URL
+// POST /api/students/photo - upload student photo (or school logo when type === 'logo') to Cloudflare R2
 router.post('/', async (req, res) => {
   try {
-    const { image } = req.body;
+    const { image, type } = req.body || {};
     if (!image || typeof image !== 'string') {
       return res.status(400).json({ success: false, error: 'Image is required' });
     }
 
-    // Validate base64 image size (max 200KB)
-    const base64Part = image.includes(',') ? image.split(',')[1] : image;
-    const byteLength = Buffer.byteLength(base64Part, 'base64');
-    if (byteLength > MAX_PHOTO_SIZE) {
-      return res.status(400).json({ success: false, error: 'Image size must not exceed 200KB' });
+    const isLogo = type === 'logo';
+    if (isLogo) {
+      if (req.user.role !== 'admin') {
+        return res.status(403).json({
+          success: false,
+          error: 'Only school admin can upload school logo',
+        });
+      }
+      const canBrand = await hasFeature(req.schoolId, 'customBranding');
+      if (!canBrand) {
+        return res.status(403).json({
+          success: false,
+          code: 'PLAN_FEATURE_REQUIRED',
+          feature: 'customBranding',
+          error: 'Custom school logo & branding requires a higher subscription plan. Please upgrade.',
+        });
+      }
     }
 
-    if (!process.env.CLOUDINARY_URL) {
-      return res
-        .status(500)
-        .json({ success: false, error: 'CLOUDINARY_URL is not configured on the server' });
-    }
-
-    const uploadResult = await cloudinary.uploader.upload(image, {
-      folder: `school-management/students/${req.schoolId}`,
-      transformation: [
-        { width: 600, height: 600, crop: 'limit' },
-        { quality: 'auto:low', fetch_format: 'auto' },
-      ],
+    const uploadResult = await uploadBase64Image(image, {
+      schoolId: req.schoolId,
+      category: isLogo ? 'logos' : 'students',
+      maxWidth: isLogo ? 400 : 600,
+      maxHeight: isLogo ? 400 : 600,
+      maxInputBytes: isLogo ? MAX_LOGO_SIZE : MAX_STUDENT_PHOTO_SIZE,
+      quality: isLogo ? 85 : 78,
     });
 
     res.json({
       success: true,
       data: {
-        url: uploadResult.secure_url,
-        publicId: uploadResult.public_id,
+        url: uploadResult.url,
+        publicId: uploadResult.key,
       },
     });
   } catch (err) {
+    if (err instanceof StorageError) {
+      return res.status(err.statusCode).json({
+        success: false,
+        error: err.message,
+        ...(err.code ? { code: err.code } : {}),
+        ...(err.metric ? { metric: err.metric } : {}),
+      });
+    }
     res.status(500).json({ success: false, error: err.message });
   }
 });
