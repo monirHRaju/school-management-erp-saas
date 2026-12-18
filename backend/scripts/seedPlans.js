@@ -49,6 +49,7 @@ const plans = [
       bulkStudentImport: false,
       customBranding: false,
       customStudentId: false,
+      website: false,
     },
     settingDefaults: {
       autoSmsOnAbsent: false,
@@ -108,6 +109,7 @@ const plans = [
       bulkStudentImport: true,
       customBranding: true,
       customStudentId: false,
+      website: false,
     },
     settingDefaults: {
       autoSmsOnAbsent: false,
@@ -167,6 +169,7 @@ const plans = [
       bulkStudentImport: true,
       customBranding: true,
       customStudentId: true,
+      website: true,
     },
     settingDefaults: {
       autoSmsOnAbsent: true,

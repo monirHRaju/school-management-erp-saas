@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { useSuperAdmin } from '@/context/SuperAdminContext';
 import { apiRequest } from '@/lib/api';
 import type { SchoolWithCounts } from '@/types/superAdmin';
-import { Search, ExternalLink, Users, BookOpen, ChevronLeft, ChevronRight } from 'lucide-react';
+import { Search, ExternalLink, Users, BookOpen, ChevronLeft, ChevronRight, Globe } from 'lucide-react';
 
 const LIMIT = 20;
 
@@ -95,6 +95,7 @@ export default function SuperAdminSchoolsPage() {
                 <tr className="border-b border-zinc-800/60">
                   <th className="text-left px-5 py-3 text-xs font-semibold text-zinc-500 uppercase tracking-wider">School</th>
                   <th className="text-left px-5 py-3 text-xs font-semibold text-zinc-500 uppercase tracking-wider hidden sm:table-cell">Plan</th>
+                  <th className="text-left px-5 py-3 text-xs font-semibold text-zinc-500 uppercase tracking-wider hidden sm:table-cell">Website</th>
                   <th className="text-left px-5 py-3 text-xs font-semibold text-zinc-500 uppercase tracking-wider hidden md:table-cell">Students</th>
                   <th className="text-left px-5 py-3 text-xs font-semibold text-zinc-500 uppercase tracking-wider hidden md:table-cell">Users</th>
                   <th className="text-left px-5 py-3 text-xs font-semibold text-zinc-500 uppercase tracking-wider hidden lg:table-cell">Joined</th>
@@ -112,6 +113,24 @@ export default function SuperAdminSchoolsPage() {
                       <span className={`text-xs font-semibold px-2 py-0.5 rounded-full capitalize ${planColors[s.plan_slug] || planColors.free}`}>
                         {s.plan_slug || 'free'}
                       </span>
+                    </td>
+                    <td className="px-5 py-4 hidden sm:table-cell">
+                      {s.websiteEnabled ? (
+                        <Link
+                          href={`/sites/${s.slug}`}
+                          target="_blank"
+                          className={`inline-flex items-center gap-1 text-xs font-medium px-2 py-0.5 rounded-full ${
+                            s.websitePublished
+                              ? 'bg-emerald-500/15 text-emerald-300 hover:bg-emerald-500/25'
+                              : 'bg-amber-500/15 text-amber-300 hover:bg-amber-500/25'
+                          }`}
+                        >
+                          <Globe className="w-3 h-3" />
+                          {s.websitePublished ? 'Live' : 'Draft'}
+                        </Link>
+                      ) : (
+                        <span className="text-xs text-zinc-500 bg-zinc-800 px-2 py-0.5 rounded-full">Off</span>
+                      )}
                     </td>
                     <td className="px-5 py-4 hidden md:table-cell">
                       <span className="flex items-center gap-1.5 text-zinc-400">

@@ -46,6 +46,7 @@ const FEATURE_GROUPS: { group: string; items: { key: keyof SubscriptionPlanFeatu
     items: [
       { key: 'customBranding', label: 'Custom Logo & Receipt Footer' },
       { key: 'customStudentId', label: 'Custom 6-Digit Student ID' },
+      { key: 'website', label: 'School Website (Subdomain)' },
     ],
   },
 ];
@@ -69,6 +70,7 @@ const EMPTY_FEATURES: SubscriptionPlanFeatures = {
   bulkStudentImport: false,
   customBranding: false,
   customStudentId: false,
+  website: false,
 };
 
 type PlanFormState = {

@@ -47,6 +47,7 @@ const FEATURE_LABELS: { key: keyof SubscriptionPlanFeatures; label: string }[] =
   { key: 'bulkStudentImport', label: 'Bulk CSV Student Import' },
   { key: 'customBranding', label: 'Custom Logo & Receipt Footer' },
   { key: 'customStudentId', label: 'Custom Student IDs' },
+  { key: 'website', label: 'School Website (Subdomain)' },
 ];
 
 function UsageBar({

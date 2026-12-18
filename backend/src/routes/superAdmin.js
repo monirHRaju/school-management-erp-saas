@@ -32,8 +32,11 @@ const SubscriptionOrder = require('../models/SubscriptionOrder');
 const SubscriptionLog = require('../models/SubscriptionLog');
 const SmsOrder = require('../models/SmsOrder');
 const Notice = require('../models/Notice');
+const SiteSettings = require('../models/SiteSettings');
 const superAdminAuth = require('../middleware/superAdminAuth');
 const { getTenantEntitlements, invalidateSchoolCache, invalidateAllCaches } = require('../services/entitlements');
+const { deleteAllSchoolWebsiteData, invalidatePublicSiteCache } = require('../services/websiteService');
+const { validateSchoolSlug } = require('../utils/reservedSlugs');
 const { LIMIT_KEYS, FEATURE_KEYS, SUBSCRIPTION_STATUSES } = require('../config/subscriptionConfig');
 
 function addMonthsUtc(baseDate, months) {
@@ -163,9 +166,9 @@ router.get('/schools', superAdminAuth, async (req, res) => {
       .limit(limitNum)
       .lean();
 
-    // Attach user and student counts per school
+    // Attach user and student counts + website status per school
     const schoolIds = schools.map((s) => s._id);
-    const [userCounts, studentCounts] = await Promise.all([
+    const [userCounts, studentCounts, siteSettingsList, entitlementsList] = await Promise.all([
       User.aggregate([
         { $match: { school_id: { $in: schoolIds } } },
         { $group: { _id: '$school_id', count: { $sum: 1 } } },
@@ -174,16 +177,30 @@ router.get('/schools', superAdminAuth, async (req, res) => {
         { $match: { school_id: { $in: schoolIds } } },
         { $group: { _id: '$school_id', count: { $sum: 1 } } },
       ]),
+      SiteSettings.find({ school_id: { $in: schoolIds } }).select('school_id isPublished').lean(),
+      Promise.all(schools.map((s) => getTenantEntitlements(s._id))),
     ]);
 
     const userMap = Object.fromEntries(userCounts.map((u) => [u._id.toString(), u.count]));
     const studentMap = Object.fromEntries(studentCounts.map((s) => [s._id.toString(), s.count]));
+    const publishedMap = Object.fromEntries(
+      siteSettingsList.map((ss) => [ss.school_id.toString(), Boolean(ss.isPublished)])
+    );
+    const entMap = Object.fromEntries(
+      entitlementsList.filter(Boolean).map((e) => [e.schoolId, e])
+    );
 
-    const enriched = schools.map((s) => ({
-      ...s,
-      userCount: userMap[s._id.toString()] || 0,
-      studentCount: studentMap[s._id.toString()] || 0,
-    }));
+    const enriched = schools.map((s) => {
+      const sid = s._id.toString();
+      const ent = entMap[sid];
+      return {
+        ...s,
+        userCount: userMap[sid] || 0,
+        studentCount: studentMap[sid] || 0,
+        websiteEnabled: Boolean(ent?.features?.website),
+        websitePublished: Boolean(publishedMap[sid]),
+      };
+    });
 
     res.json({
       success: true,
@@ -206,13 +223,14 @@ router.get('/schools/:id', superAdminAuth, async (req, res) => {
     const school = await School.findById(req.params.id).lean();
     if (!school) return res.status(404).json({ success: false, error: 'School not found' });
 
-    const [users, studentCount, entitlements] = await Promise.all([
+    const [users, studentCount, entitlements, siteSettings] = await Promise.all([
       User.find({ school_id: school._id }).select('-passwordHash').lean(),
       Student.countDocuments({ school_id: school._id }),
       getTenantEntitlements(school._id, { includeUsage: true }),
+      SiteSettings.findOne({ school_id: school._id }).select('isPublished template primaryColor').lean(),
     ]);
 
-    res.json({ success: true, data: { school, users, studentCount, entitlements } });
+    res.json({ success: true, data: { school, users, studentCount, entitlements, siteSettings: siteSettings || null } });
   } catch (err) {
     res.status(500).json({ success: false, error: err.message });
   }
@@ -272,12 +290,16 @@ router.post('/schools', superAdminAuth, async (req, res) => {
     if (!schoolName || !slug || !adminName || !adminEmail || !adminPassword) {
       return res.status(400).json({ success: false, error: 'schoolName, slug, adminName, adminEmail, adminPassword required' });
     }
-    const existing = await School.findOne({ slug: slug.trim().toLowerCase() });
+    const slugCheck = validateSchoolSlug(slug);
+    if (!slugCheck.valid) {
+      return res.status(400).json({ success: false, error: slugCheck.error });
+    }
+    const existing = await School.findOne({ slug: slugCheck.slug });
     if (existing) return res.status(400).json({ success: false, error: 'Slug already taken' });
 
     const school = await School.create({
       name: schoolName.trim(),
-      slug: slug.trim().toLowerCase(),
+      slug: slugCheck.slug,
       contact: contact?.trim(),
       plan_slug: (plan_slug || subscription_plan || 'free').toLowerCase(),
       subscription_status: 'active',
@@ -342,9 +364,11 @@ router.delete('/schools/:id', superAdminAuth, async (req, res) => {
       AcademicGroup.deleteMany({ school_id: sid }),
       PromotionBatch.deleteMany({ school_id: sid }),
       Notice.deleteMany({ target: sid.toString() }),
+      deleteAllSchoolWebsiteData(sid),
       School.findByIdAndDelete(sid),
     ]);
     invalidateSchoolCache(sid);
+    invalidatePublicSiteCache(sid);
 
     res.json({ success: true, message: 'School and all associated data deleted' });
   } catch (err) {
@@ -531,6 +555,7 @@ router.put('/plans/:id', superAdminAuth, async (req, res) => {
 
     const plan = await existing.save();
     invalidateAllCaches();
+    invalidatePublicSiteCache();
     res.json({ success: true, data: plan });
   } catch (err) {
     res.status(500).json({ success: false, error: err.message });
@@ -543,6 +568,7 @@ router.delete('/plans/:id', superAdminAuth, async (req, res) => {
     const plan = await SubscriptionPlan.findByIdAndDelete(req.params.id);
     if (!plan) return res.status(404).json({ success: false, error: 'Plan not found' });
     invalidateAllCaches();
+    invalidatePublicSiteCache();
     res.json({ success: true, message: 'Plan deleted' });
   } catch (err) {
     res.status(500).json({ success: false, error: err.message });
@@ -574,6 +600,7 @@ router.put('/schools/:id/plan', superAdminAuth, async (req, res) => {
 
     const school = await School.findByIdAndUpdate(req.params.id, update, { new: true, runValidators: true });
     invalidateSchoolCache(req.params.id);
+    invalidatePublicSiteCache(req.params.id);
 
     await writeSubLog({
       schoolId: school._id,
@@ -670,6 +697,7 @@ router.put('/schools/:id/features', superAdminAuth, async (req, res) => {
 
     await school.save();
     invalidateSchoolCache(req.params.id);
+    invalidatePublicSiteCache(req.params.id);
 
     await writeSubLog({
       schoolId: school._id,
@@ -679,6 +707,50 @@ router.put('/schools/:id/features', superAdminAuth, async (req, res) => {
       admin: req.superAdmin,
       note: 'Custom feature overrides updated',
       metadata: { features: applied },
+    });
+
+    const entitlements = await getTenantEntitlements(school._id);
+    res.json({ success: true, data: { school, entitlements } });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+// PUT /api/super-admin/schools/:id/website — quick toggle to turn school website & dashboard menu on/off/inherit
+router.put('/schools/:id/website', superAdminAuth, async (req, res) => {
+  try {
+    if (!mongoose.isValidObjectId(req.params.id)) {
+      return res.status(400).json({ success: false, error: 'Invalid school id' });
+    }
+    const { enabled } = req.body || {};
+    const school = await School.findById(req.params.id);
+    if (!school) return res.status(404).json({ success: false, error: 'School not found' });
+
+    if (!school.custom_features) {
+      school.custom_features = new Map();
+    }
+
+    if (enabled === null || enabled === undefined || enabled === 'inherit') {
+      school.custom_features.delete('website');
+    } else {
+      school.custom_features.set('website', Boolean(enabled));
+    }
+
+    await school.save();
+    invalidateSchoolCache(req.params.id);
+    invalidatePublicSiteCache(req.params.id);
+
+    await writeSubLog({
+      schoolId: school._id,
+      action: 'features_overridden',
+      fromPlan: school.plan_slug,
+      toPlan: school.plan_slug,
+      admin: req.superAdmin,
+      note:
+        enabled === null || enabled === undefined || enabled === 'inherit'
+          ? 'School website override cleared (inherit from plan)'
+          : `School website ${Boolean(enabled) ? 'enabled' : 'disabled'} by super admin`,
+      metadata: { features: { website: enabled === null ? null : Boolean(enabled) } },
     });
 
     const entitlements = await getTenantEntitlements(school._id);
@@ -733,6 +805,7 @@ router.put('/schools/:id/status', superAdminAuth, async (req, res) => {
 
     await school.save();
     invalidateSchoolCache(req.params.id);
+    invalidatePublicSiteCache(req.params.id);
 
     const logAction = school.subscription_status === 'suspended'
       ? 'suspended'

@@ -30,6 +30,7 @@ const FEATURE_KEYS = Object.freeze([
   // Branding & Customization
   'customBranding',
   'customStudentId',
+  'website',
 ]);
 
 const LIMIT_KEYS = Object.freeze([

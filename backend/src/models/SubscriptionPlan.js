@@ -65,6 +65,7 @@ const subscriptionPlanSchema = new mongoose.Schema(
       // Branding & Customization
       customBranding:        { type: Boolean, default: false },
       customStudentId:       { type: Boolean, default: false },
+      website:               { type: Boolean, default: false },
     },
 
     // Plan-level default settings & numeric caps for subscription-wise tenant settings

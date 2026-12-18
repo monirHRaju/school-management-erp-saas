@@ -41,6 +41,13 @@
     "loading": "Loading...",
     "reports": "Report",
     "studentReport": "Student Report",
+    "website": "School Website",
+    "websiteOverview": "Overview & Settings",
+    "websiteSlides": "Hero Slides",
+    "websitePeople": "Messages & People",
+    "websitePosts": "Notices & News",
+    "websiteGallery": "Photo & Video Gallery",
+    "websitePagesLinks": "Pages & Links",
     "help": "Help & Guide"
   },
   "header": {

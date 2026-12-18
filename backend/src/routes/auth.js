@@ -6,6 +6,7 @@ const User = require('../models/User');
 const authMiddleware = require('../middleware/auth');
 const { normalizePhone } = require('../services/guardianService');
 const { getTenantEntitlements } = require('../services/entitlements');
+const { validateSchoolSlug } = require('../utils/reservedSlugs');
 
 const router = express.Router();
 
@@ -20,13 +21,17 @@ router.post('/register', async (req, res) => {
         error: 'Missing required fields: schoolName, slug, name, email, password',
       });
     }
-    const existingSchool = await School.findOne({ slug: slug.trim().toLowerCase() });
+    const slugCheck = validateSchoolSlug(slug);
+    if (!slugCheck.valid) {
+      return res.status(400).json({ success: false, error: slugCheck.error });
+    }
+    const existingSchool = await School.findOne({ slug: slugCheck.slug });
     if (existingSchool) {
       return res.status(400).json({ success: false, error: 'School slug already taken' });
     }
     const school = await School.create({
       name: schoolName.trim(),
-      slug: slug.trim().toLowerCase(),
+      slug: slugCheck.slug,
       contact: contact ? contact.trim() : undefined,
       plan_slug: 'free',
       subscription_status: 'active',

@@ -90,6 +90,7 @@ async function setupTestEnvironment() {
         autoIncomeTracking: true,
         customBranding: true,
         customStudentId: true,
+        website: true,
       },
       settingDefaults: {
         autoSmsOnAbsent: false,
@@ -145,6 +146,7 @@ async function setupTestEnvironment() {
         autoIncomeTracking: true,
         customBranding: false,
         customStudentId: false,
+        website: false,
       },
       settingDefaults: {
         autoSmsOnAbsent: false,

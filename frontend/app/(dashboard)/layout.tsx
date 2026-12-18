@@ -42,6 +42,10 @@ import {
   FileSpreadsheet,
   Lock,
   TrendingUp,
+  Globe,
+  Image as ImageIcon,
+  Camera,
+  Link2,
 } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { useAuth } from '@/context/AuthContext';
@@ -61,6 +65,7 @@ interface NavLeaf {
   labelKey: string;
   icon?: LucideIcon;
   requiredFeature?: keyof SubscriptionPlanFeatures;
+  hideWhenLocked?: boolean;
   roles?: Role[];
 }
 
@@ -71,6 +76,7 @@ interface NavItem {
   roles: Role[];
   href?: string;
   requiredFeature?: keyof SubscriptionPlanFeatures;
+  hideWhenLocked?: boolean;
   children?: NavLeaf[];
 }
 
@@ -214,6 +220,22 @@ const navItems: NavItem[] = [
     ],
   },
   {
+    key: 'website',
+    labelKey: 'website',
+    icon: Globe,
+    roles: ['admin', 'staff'],
+    requiredFeature: 'website',
+    hideWhenLocked: true,
+    children: [
+      { href: '/dashboard/website', labelKey: 'websiteOverview', icon: SlidersHorizontal, requiredFeature: 'website', hideWhenLocked: true },
+      { href: '/dashboard/website/slides', labelKey: 'websiteSlides', icon: ImageIcon, requiredFeature: 'website', hideWhenLocked: true },
+      { href: '/dashboard/website/people', labelKey: 'websitePeople', icon: Users, requiredFeature: 'website', hideWhenLocked: true },
+      { href: '/dashboard/website/posts', labelKey: 'websitePosts', icon: FileText, requiredFeature: 'website', hideWhenLocked: true },
+      { href: '/dashboard/website/gallery', labelKey: 'websiteGallery', icon: Camera, requiredFeature: 'website', hideWhenLocked: true },
+      { href: '/dashboard/website/pages-links', labelKey: 'websitePagesLinks', icon: Link2, requiredFeature: 'website', hideWhenLocked: true },
+    ],
+  },
+  {
     key: 'help',
     labelKey: 'help',
     icon: BookOpen,
@@ -245,6 +267,7 @@ function NavGroup({
   onToggleGroup,
   onLinkClick,
   hasFeature,
+  entitlementsLoaded,
   onLockedClick,
   mobile = false,
   t,
@@ -256,6 +279,7 @@ function NavGroup({
   onToggleGroup: (key: string) => void;
   onLinkClick?: () => void;
   hasFeature: (feature: keyof SubscriptionPlanFeatures) => boolean;
+  entitlementsLoaded: boolean;
   onLockedClick: (feature: keyof SubscriptionPlanFeatures, label: string) => void;
   mobile?: boolean;
   t: ReturnType<typeof useTranslations<'nav'>>;
@@ -263,9 +287,12 @@ function NavGroup({
   return (
     <>
       {items.map((item) => {
-        const { key, labelKey, icon: Icon, href, children, requiredFeature } = item;
+        const { key, labelKey, icon: Icon, href, children, requiredFeature, hideWhenLocked } = item;
         const label = t(labelKey as Parameters<typeof t>[0]);
-        const itemLocked = Boolean(requiredFeature && !hasFeature(requiredFeature));
+        const itemLocked = Boolean(
+          requiredFeature && (hideWhenLocked ? !entitlementsLoaded || !hasFeature(requiredFeature) : !hasFeature(requiredFeature))
+        );
+        if (itemLocked && hideWhenLocked) return null;
 
         // Single link
         if (href) {
@@ -359,7 +386,11 @@ function NavGroup({
                 {children.map((leaf) => {
                   const ChildIcon = leaf.icon;
                   const childLabel = t(leaf.labelKey as Parameters<typeof t>[0]);
-                  const childLocked = Boolean(leaf.requiredFeature && !hasFeature(leaf.requiredFeature));
+                  const childLocked = Boolean(
+                    leaf.requiredFeature &&
+                    (leaf.hideWhenLocked ? !entitlementsLoaded || !hasFeature(leaf.requiredFeature) : !hasFeature(leaf.requiredFeature))
+                  );
+                  if (childLocked && leaf.hideWhenLocked) return null;
 
                   if (childLocked && leaf.requiredFeature) {
                     return (
@@ -580,6 +611,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
               openGroups={openGroups}
               onToggleGroup={toggleGroup}
               hasFeature={hasFeature}
+              entitlementsLoaded={Boolean(entitlements)}
               onLockedClick={handleLockedClick}
               t={t}
             />
@@ -617,6 +649,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
               onToggleGroup={toggleGroup}
               onLinkClick={() => setMobileMenuOpen(false)}
               hasFeature={hasFeature}
+              entitlementsLoaded={Boolean(entitlements)}
               onLockedClick={handleLockedClick}
               mobile
               t={t}

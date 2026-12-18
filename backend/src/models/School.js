@@ -45,6 +45,11 @@ const schoolSchema = new mongoose.Schema(
     sms_balance: { type: Number, default: 0 },
     logoUrl: { type: String, trim: true },
 
+    // Public school website domain metadata (primary subdomain uses `slug`)
+    website: {
+      customDomain: { type: String, trim: true, lowercase: true, default: '' },
+    },
+
     // Subscription-wise tenant operational settings (validated/masked by EntitlementService)
     settings: { type: mongoose.Schema.Types.Mixed, default: {} },
 

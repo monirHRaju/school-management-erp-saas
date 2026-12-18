@@ -41,6 +41,13 @@
     "loading": "লোড হচ্ছে...",
     "reports": "প্রতিবেদন",
     "studentReport": "শিক্ষার্থী প্রতিবেদন",
+    "website": "স্কুল ওয়েবসাইট",
+    "websiteOverview": "সারসংক্ষেপ ও সেটিংস",
+    "websiteSlides": "স্লাইডার ও ব্যানার",
+    "websitePeople": "বাণী, শিক্ষক ও কমিটি",
+    "websitePosts": "নোটিশ ও সংবাদ",
+    "websiteGallery": "ছবি ও ভিডিও গ্যালারি",
+    "websitePagesLinks": "পৃষ্ঠা ও লিংক",
     "help": "সহায়তা ও নির্দেশিকা"
   },
   "header": {

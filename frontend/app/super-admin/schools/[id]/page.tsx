@@ -13,7 +13,7 @@ import type {
   SubscriptionLogEntry,
   SubscriptionStatus,
 } from '@/types/superAdmin';
-import { Users, BookOpen, Calendar, ChevronLeft, ShieldAlert, History, Sliders } from 'lucide-react';
+import { Users, BookOpen, Calendar, ChevronLeft, ShieldAlert, History, Sliders, Globe, ExternalLink } from 'lucide-react';
 
 const planColors: Record<string, string> = {
   free:     'bg-zinc-700/50 text-zinc-300',
@@ -46,6 +46,7 @@ const FEATURE_LIST: { key: keyof SubscriptionPlanFeatures; label: string }[] = [
   { key: 'bulkStudentImport', label: 'Bulk CSV Import' },
   { key: 'customBranding', label: 'Custom Branding' },
   { key: 'customStudentId', label: 'Custom Student ID' },
+  { key: 'website', label: 'School Website' },
 ];
 
 type TriState = 'inherit' | 'on' | 'off';
@@ -107,6 +108,8 @@ export default function SchoolDetailPage() {
   const [featureOverrides, setFeatureOverrides] = useState<Record<string, TriState>>({});
   const [savingFeatures, setSavingFeatures] = useState(false);
   const [featuresMsg, setFeaturesMsg] = useState('');
+  const [togglingWebsite, setTogglingWebsite] = useState(false);
+  const [websiteMsg, setWebsiteMsg] = useState('');
 
   // Reset password
   const [resetUser, setResetUser] = useState<SchoolUser | null>(null);
@@ -342,6 +345,32 @@ export default function SchoolDetailPage() {
     } finally {
       setSavingFeatures(false);
       setTimeout(() => setFeaturesMsg(''), 3000);
+    }
+  }
+
+  async function handleToggleWebsite(mode: 'on' | 'off' | 'inherit') {
+    setTogglingWebsite(true); setWebsiteMsg('');
+    try {
+      const enabled = mode === 'inherit' ? null : mode === 'on';
+      await apiRequest(`/api/super-admin/schools/${id}/website`, {
+        method: 'PUT',
+        body: JSON.stringify({ enabled }),
+        token: token!,
+      });
+      setWebsiteMsg(
+        mode === 'on'
+          ? 'Website & dashboard menu enabled'
+          : mode === 'off'
+            ? 'Website & dashboard menu disabled'
+            : 'Website access set to inherit from plan'
+      );
+      fetchDetail();
+      fetchLogs();
+    } catch (err) {
+      setWebsiteMsg(err instanceof Error ? err.message : 'Failed to update website status');
+    } finally {
+      setTogglingWebsite(false);
+      setTimeout(() => setWebsiteMsg(''), 3500);
     }
   }
 
@@ -660,6 +689,61 @@ export default function SchoolDetailPage() {
               {limitsMsg && <span className={`text-sm ${limitsMsg.includes('fail') ? 'text-red-400' : 'text-emerald-400'}`}>{limitsMsg}</span>}
             </div>
           </form>
+        </div>
+      </div>
+
+      {/* School Website & Subdomain Access */}
+      <div className="bg-zinc-900 border border-zinc-800/60 rounded-2xl p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div className="space-y-1">
+          <div className="flex flex-wrap items-center gap-2">
+            <Globe className="w-4 h-4 text-teal-400" />
+            <h3 className="font-semibold text-white">School Website &amp; Dashboard Menu</h3>
+            <span className={`text-[11px] font-semibold px-2 py-0.5 rounded-full ${
+              ent?.features?.website ? 'bg-emerald-500/15 text-emerald-300' : 'bg-zinc-700/60 text-zinc-400'
+            }`}>
+              {ent?.features?.website ? 'Enabled' : 'Disabled'}
+            </span>
+            {ent?.features?.website && (
+              <span className={`text-[11px] font-medium px-2 py-0.5 rounded-full ${
+                detail?.siteSettings?.isPublished ? 'bg-sky-500/15 text-sky-300' : 'bg-amber-500/15 text-amber-300'
+              }`}>
+                {detail?.siteSettings?.isPublished ? 'Published Live' : 'Draft Mode'}
+              </span>
+            )}
+          </div>
+          <p className="text-xs text-zinc-400">
+            Subdomain: <span className="font-mono text-zinc-200">{school?.slug}.{process.env.NEXT_PUBLIC_ROOT_DOMAIN || 'yourdomain.com'}</span>
+            {' · '}
+            <Link href={`/sites/${school?.slug}`} target="_blank" className="inline-flex items-center gap-1 text-indigo-400 hover:text-indigo-300">
+              Preview path <ExternalLink className="w-3 h-3" />
+            </Link>
+          </p>
+          <p className="text-[11px] text-zinc-500">
+            Turning this off hides the Website menu from the school&apos;s dashboard and takes the public subdomain offline.
+          </p>
+          {websiteMsg && <p className="text-xs text-emerald-400">{websiteMsg}</p>}
+        </div>
+        <div className="flex items-center gap-1.5 bg-zinc-800/70 p-1 rounded-xl shrink-0">
+          {([
+            { mode: 'on' as const, label: 'Turn ON', activeCls: 'bg-emerald-600 text-white' },
+            { mode: 'off' as const, label: 'Turn OFF', activeCls: 'bg-red-600 text-white' },
+            { mode: 'inherit' as const, label: 'Plan Default', activeCls: 'bg-zinc-700 text-white' },
+          ]).map(({ mode, label, activeCls }) => {
+            const currentMode = featureOverrides.website || 'inherit';
+            return (
+              <button
+                key={mode}
+                type="button"
+                disabled={togglingWebsite}
+                onClick={() => handleToggleWebsite(mode)}
+                className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-colors disabled:opacity-50 ${
+                  currentMode === mode ? activeCls : 'text-zinc-400 hover:text-zinc-200'
+                }`}
+              >
+                {label}
+              </button>
+            );
+          })}
         </div>
       </div>
 

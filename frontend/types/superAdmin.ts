@@ -31,6 +31,7 @@ export interface SubscriptionPlanFeatures {
   // Branding & Customization
   customBranding: boolean;
   customStudentId: boolean;
+  website: boolean;
 }
 
 export interface SubscriptionPlanLimits {
@@ -163,6 +164,8 @@ export interface SchoolWithCounts {
   settings?: Record<string, unknown>;
   userCount: number;
   studentCount: number;
+  websiteEnabled?: boolean;
+  websitePublished?: boolean;
   createdAt: string;
   updatedAt: string;
 }
@@ -181,6 +184,7 @@ export interface SchoolDetail {
   users: SchoolUser[];
   studentCount: number;
   entitlements?: TenantEntitlements | null;
+  siteSettings?: { isPublished: boolean; template?: string; primaryColor?: string } | null;
 }
 
 export interface SubscriptionOrder {

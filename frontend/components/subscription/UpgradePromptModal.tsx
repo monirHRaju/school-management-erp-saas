@@ -29,6 +29,7 @@ const FEATURE_NAMES: Record<string, string> = {
   bulkStudentImport: 'Bulk CSV Student Import',
   customBranding: 'Custom Branding & Logo',
   customStudentId: 'Custom Student IDs',
+  website: 'School Website',
 };
 
 export function UpgradePromptModal({

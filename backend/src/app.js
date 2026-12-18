@@ -31,6 +31,8 @@ const resultsRoutes = require('./routes/results');
 const resultSettingsRoutes = require('./routes/resultSettings');
 const reportsRoutes = require('./routes/reports');
 const promotionsRoutes = require('./routes/promotions');
+const websiteRoutes = require('./routes/website');
+const publicSiteRoutes = require('./routes/publicSite');
 
 const app = express();
 
@@ -110,5 +112,7 @@ app.use('/api/results', resultsRoutes);
 app.use('/api/result-settings', resultSettingsRoutes);
 app.use('/api/reports', reportsRoutes);
 app.use('/api/promotions', promotionsRoutes);
+app.use('/api/website', websiteRoutes);
+app.use('/api/public/site', publicSiteRoutes);
 
 module.exports = app;
