@@ -104,5 +104,5 @@ export async function getPublicSiteGallery(
   if (opts.mediaType) params.set('mediaType', opts.mediaType);
   if (opts.album) params.set('album', opts.album);
   const q = params.toString() ? `?${params.toString()}` : '';
-  return fetchPublic<SiteGalleryEntry[]>(`/${encodeURIComponent(slug)}/gallery${q}`, previewToken);
+  return fetchPublic<SiteGalleryEntry[]>(`/${encodeURIComponent(slug)}/gallery${q}`, opts.previewToken);
 }
