@@ -8,6 +8,7 @@ import toast from "react-hot-toast";
 const ROOT_PATHS = new Set([
   "/",
   "/login",
+  "/sp",
   "/register",
   "/dashboard",
   "/guardian",

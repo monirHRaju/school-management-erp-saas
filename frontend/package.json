@@ -6,7 +6,9 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "eslint"
+    "lint": "eslint",
+    "cap:prepare": "node -e \"require('fs').mkdirSync('out',{recursive:true});require('fs').copyFileSync('public/offline.html','out/offline.html')\"",
+    "cap:sync": "npm run cap:prepare && npx cap sync android"
   },
   "dependencies": {
     "@capacitor/android": "^8.5.2",

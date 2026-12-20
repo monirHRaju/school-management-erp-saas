@@ -5,9 +5,15 @@ const config: CapacitorConfig = {
   appName: "AmaarSchool",
   webDir: "out",
   server: {
-    url: "https://amaar-school-app.vercel.app/login",
+    url: "https://school.amaarapp.online/login",
     cleartext: true,
     errorPath: "offline.html",
+    allowNavigation: [
+      "school.amaarapp.online",
+      "*.school.amaarapp.online",
+      "amaarapp.online",
+      "*.amaarapp.online",
+    ],
   },
 };
 

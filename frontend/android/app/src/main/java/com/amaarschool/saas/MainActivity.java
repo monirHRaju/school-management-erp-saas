@@ -49,6 +49,7 @@ public class MainActivity extends BridgeActivity {
                 ? path.substring(0, path.length() - 1)
                 : path;
             return "/login".equals(normalized)
+                || "/sp".equals(normalized)
                 || "/register".equals(normalized)
                 || "/dashboard".equals(normalized)
                 || "/guardian".equals(normalized)
