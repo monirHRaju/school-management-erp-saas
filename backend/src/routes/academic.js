@@ -7,6 +7,8 @@ const AcademicSubject = require('../models/AcademicSubject');
 const AcademicShift = require('../models/AcademicShift');
 const AcademicGroup = require('../models/AcademicGroup');
 const AcademicConfig = require('../models/AcademicConfig');
+const ClassRoutine = require('../models/ClassRoutine');
+const { WEEKDAYS } = ClassRoutine;
 const authMiddleware = require('../middleware/auth');
 const requireRole = require('../middleware/requireRole');
 const { requireActiveTenant, checkQuota } = require('../middleware/planGate');
@@ -534,6 +536,85 @@ router.delete('/groups/:id', requireRole('admin'), async (req, res) => {
   try {
     if (!mongoose.isValidObjectId(req.params.id)) return res.status(400).json({ success: false, error: 'Invalid id' });
     const doc = await AcademicGroup.findOneAndDelete({ _id: req.params.id, school_id: schoolObjId(req) });
+    if (!doc) return res.status(404).json({ success: false, error: 'Not found' });
+    res.json({ success: true });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+// ═══════════════════════════════════════════════════════════════════════════════
+// CLASS ROUTINES
+// ═══════════════════════════════════════════════════════════════════════════════
+
+router.get('/routines', requireRole(...READ_ROLES), async (req, res) => {
+  try {
+    const filter = { school_id: schoolObjId(req) };
+    if (req.query.class) filter.class = String(req.query.class).trim();
+    if (req.query.section !== undefined && req.query.section !== '') {
+      filter.section = String(req.query.section).trim();
+    }
+    const docs = await ClassRoutine.find(filter).lean();
+    docs.sort((a, b) => WEEKDAYS.indexOf(a.day) - WEEKDAYS.indexOf(b.day));
+    res.json({ success: true, data: docs });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+router.put('/routines', requireRole('admin', 'staff', 'teacher'), async (req, res) => {
+  try {
+    const { class: cls, section, day, periods } = req.body || {};
+    if (!cls || !String(cls).trim()) {
+      return res.status(400).json({ success: false, error: 'class is required' });
+    }
+    if (!WEEKDAYS.includes(day)) {
+      return res.status(400).json({ success: false, error: 'Invalid day of week' });
+    }
+    if (!Array.isArray(periods)) {
+      return res.status(400).json({ success: false, error: 'periods array is required' });
+    }
+
+    const cleanPeriods = [];
+    for (let i = 0; i < periods.length; i++) {
+      const p = periods[i] || {};
+      if (!p.subject || !String(p.subject).trim()) {
+        return res.status(400).json({ success: false, error: `Period ${i + 1}: subject is required` });
+      }
+      cleanPeriods.push({
+        periodNo: Number(p.periodNo) || i + 1,
+        startTime: String(p.startTime || '').trim(),
+        endTime: String(p.endTime || '').trim(),
+        subject: String(p.subject).trim(),
+        teacherName: String(p.teacherName || '').trim(),
+        room: String(p.room || '').trim(),
+      });
+    }
+    cleanPeriods.sort((a, b) => a.periodNo - b.periodNo);
+
+    const doc = await ClassRoutine.findOneAndUpdate(
+      {
+        school_id: schoolObjId(req),
+        class: String(cls).trim(),
+        section: String(section || '').trim(),
+        day,
+      },
+      { $set: { periods: cleanPeriods } },
+      { upsert: true, new: true, setDefaultsOnInsert: true }
+    );
+
+    res.json({ success: true, data: doc });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+router.delete('/routines/:id', requireRole('admin', 'staff'), async (req, res) => {
+  try {
+    if (!mongoose.isValidObjectId(req.params.id)) {
+      return res.status(400).json({ success: false, error: 'Invalid id' });
+    }
+    const doc = await ClassRoutine.findOneAndDelete({ _id: req.params.id, school_id: schoolObjId(req) });
     if (!doc) return res.status(404).json({ success: false, error: 'Not found' });
     res.json({ success: true });
   } catch (err) {

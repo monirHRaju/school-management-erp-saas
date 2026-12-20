@@ -3,6 +3,7 @@
 const express = require('express');
 const mongoose = require('mongoose');
 const Homework = require('../models/Homework');
+const HomeworkCompletion = require('../models/HomeworkCompletion');
 const Student = require('../models/Student');
 const authMiddleware = require('../middleware/auth');
 const requireRole = require('../middleware/requireRole');
@@ -42,13 +43,23 @@ router.get('/', async (req, res, next) => {
           error: 'Homework visibility for guardians is disabled by your school.',
         });
       }
-      // Resolve guardian's children → collect class/section pairs
-      const studentIds = req.user.student_ids || [];
+      // Resolve guardian's children → collect class/section/group tuples
+      const studentIds = (req.user.student_ids || []).map((id) => id.toString());
       if (!studentIds.length) {
         return res.json({ success: true, data: [], total: 0, page, totalPages: 0 });
       }
+
+      let targetIds = studentIds;
+      if (req.query.studentId) {
+        const reqStudentId = String(req.query.studentId);
+        if (!mongoose.isValidObjectId(reqStudentId) || !studentIds.includes(reqStudentId)) {
+          return res.status(403).json({ success: false, error: 'Forbidden' });
+        }
+        targetIds = [reqStudentId];
+      }
+
       const students = await Student.find(
-        { _id: { $in: studentIds }, school_id: schoolId },
+        { _id: { $in: targetIds }, school_id: schoolId },
         'name class section group'
       ).lean();
 
@@ -56,17 +67,21 @@ router.get('/', async (req, res, next) => {
         return res.json({ success: true, data: [], total: 0, page, totalPages: 0 });
       }
 
-      // Match homework where class matches AND (section is empty/all OR section matches)
+      // Match homework where class matches AND (section empty or matches) AND (group empty or matches)
       const orConditions = students.map((s) => {
-        const cond = { class: s.class };
+        const parts = [{ class: s.class }];
         if (s.section) {
-          cond.$or = [{ section: '' }, { section: s.section }];
+          parts.push({ $or: [{ section: '' }, { section: s.section }] });
         }
-        return cond;
+        if (s.group) {
+          parts.push({ $or: [{ group: '' }, { group: s.group }] });
+        }
+        return parts.length === 1 ? parts[0] : { $and: parts };
       });
 
       filter.$or = orConditions;
       filter.status = 'active';
+      if (req.query.subject) filter.subject = new RegExp(req.query.subject.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i');
     } else {
       // Admin / staff / accountant — full school view with optional filters
       if (req.query.class) filter.class = req.query.class;
@@ -93,7 +108,34 @@ router.get('/', async (req, res, next) => {
       Homework.countDocuments(filter),
     ]);
 
-    res.json({ success: true, data, total, page, totalPages: Math.ceil(total / limit) });
+    let enriched = data;
+    if (role === 'guardian' && data.length > 0) {
+      const studentIds = (req.user.student_ids || []).map((id) => new mongoose.Types.ObjectId(id));
+      const targetStudentIds = req.query.studentId
+        ? [new mongoose.Types.ObjectId(String(req.query.studentId))]
+        : studentIds;
+      const hwIds = data.map((h) => h._id);
+      const completions = await HomeworkCompletion.find({
+        school_id: schoolId,
+        homework_id: { $in: hwIds },
+        student_id: { $in: targetStudentIds },
+      })
+        .select('homework_id student_id completedAt note')
+        .lean();
+
+      const byHw = new Map();
+      for (const c of completions) {
+        const key = String(c.homework_id);
+        if (!byHw.has(key)) byHw.set(key, []);
+        byHw.get(key).push(String(c.student_id));
+      }
+      enriched = data.map((h) => ({
+        ...h,
+        completedStudentIds: byHw.get(String(h._id)) || [],
+      }));
+    }
+
+    res.json({ success: true, data: enriched, total, page, totalPages: Math.ceil(total / limit) });
   } catch (err) {
     next(err);
   }

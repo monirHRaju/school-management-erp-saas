@@ -35,6 +35,7 @@ async function findOrCreateGuardian(schoolId, phone, name) {
     name: name || 'Guardian',
     role: 'guardian',
     passwordHash: normalizedPhone, // pre-save hook will hash it
+    mustChangePassword: true,
   });
 
   // SMS credentials to guardian only if school plan allows SMS and has balance

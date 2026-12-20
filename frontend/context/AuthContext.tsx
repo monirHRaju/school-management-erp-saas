@@ -17,7 +17,8 @@ interface AuthContextValue {
   isReadOnly: boolean;
   hasFeature: (feature: keyof SubscriptionPlanFeatures) => boolean;
   refreshEntitlements: () => Promise<void>;
-  login: (credentials: { email?: string; phone?: string; password: string }) => Promise<void>;
+  refreshUser: () => Promise<void>;
+  login: (credentials: { email?: string; phone?: string; password: string; schoolId?: string }) => Promise<void>;
   register: (params: {
     schoolName: string;
     slug: string;
@@ -108,7 +109,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, [loadUser]);
 
   const login = useCallback(
-    async (credentials: { email?: string; phone?: string; password: string }) => {
+    async (credentials: { email?: string; phone?: string; password: string; schoolId?: string }) => {
       const res = await apiRequest<AuthResponse>('/api/auth/login', {
         method: 'POST',
         body: JSON.stringify(credentials),
@@ -182,6 +183,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     isReadOnly: Boolean(entitlements?.isReadOnly),
     hasFeature,
     refreshEntitlements,
+    refreshUser: loadUser,
     login,
     register,
     logout,

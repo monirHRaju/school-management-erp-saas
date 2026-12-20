@@ -1,14 +1,21 @@
 const getApiUrl = () => process.env.NEXT_PUBLIC_API_URL || 'http://localhost:5000';
 
+export interface SchoolChoice {
+  schoolId: string;
+  name: string;
+  slug: string;
+}
+
 export class ApiError extends Error {
   status: number;
   code?: string;
   feature?: string;
   metric?: string;
+  schools?: SchoolChoice[];
 
   constructor(
     message: string,
-    opts: { status: number; code?: string; feature?: string; metric?: string }
+    opts: { status: number; code?: string; feature?: string; metric?: string; schools?: SchoolChoice[] }
   ) {
     super(message);
     this.name = 'ApiError';
@@ -16,6 +23,7 @@ export class ApiError extends Error {
     this.code = opts.code;
     this.feature = opts.feature;
     this.metric = opts.metric;
+    this.schools = opts.schools;
   }
 }
 
@@ -60,6 +68,7 @@ export async function apiRequest<T>(
     code?: string;
     feature?: string;
     metric?: string;
+    schools?: SchoolChoice[];
   };
   if (!res.ok) {
     const msg = data?.error || data?.message || res.statusText || 'Request failed';
@@ -80,6 +89,7 @@ export async function apiRequest<T>(
       code: data?.code,
       feature: data?.feature,
       metric: data?.metric,
+      schools: data?.schools,
     });
   }
   return data as T;

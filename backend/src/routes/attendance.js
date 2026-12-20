@@ -4,6 +4,7 @@ const authMiddleware = require('../middleware/auth');
 const requireRole = require('../middleware/requireRole');
 const { requireActiveTenant } = require('../middleware/planGate');
 const Attendance = require('../models/Attendance');
+const LeaveRequest = require('../models/LeaveRequest');
 const Student = require('../models/Student');
 const AcademicConfig = require('../models/AcademicConfig');
 const { notifyAbsentStudents } = require('../services/notifications');
@@ -601,6 +602,91 @@ router.delete('/clear', requireRole('admin', 'staff', 'teacher'), async (req, re
   } catch (err) {
     console.error('Attendance clear error:', err);
     res.status(500).json({ success: false, error: 'Failed to clear attendance.' });
+  }
+});
+
+// ─── GET /leave-requests — list student leave requests ────────────────────────
+router.get('/leave-requests', requireRole('admin', 'staff', 'teacher'), async (req, res) => {
+  try {
+    const schoolId = new mongoose.Types.ObjectId(req.schoolId);
+    const { status } = req.query;
+    const filter = { school_id: schoolId };
+    if (status && ['pending', 'approved', 'rejected'].includes(status)) {
+      filter.status = status;
+    }
+
+    const [requests, pendingCount] = await Promise.all([
+      LeaveRequest.find(filter)
+        .populate('student_id', 'name class section rollNo studentId')
+        .populate('guardian_id', 'name phone')
+        .populate('reviewedBy', 'name')
+        .sort({ createdAt: -1 })
+        .limit(100)
+        .lean(),
+      LeaveRequest.countDocuments({ school_id: schoolId, status: 'pending' }),
+    ]);
+
+    res.json({ success: true, data: requests, pendingCount });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+// ─── POST /leave-requests/:id/review — approve or reject a leave request ──────
+router.post('/leave-requests/:id/review', requireRole('admin', 'staff', 'teacher'), async (req, res) => {
+  try {
+    if (!mongoose.isValidObjectId(req.params.id)) {
+      return res.status(400).json({ success: false, error: 'Invalid leave request id' });
+    }
+    const { status, reviewNote } = req.body || {};
+    if (!['approved', 'rejected'].includes(status)) {
+      return res.status(400).json({ success: false, error: 'status must be approved or rejected' });
+    }
+
+    const schoolId = new mongoose.Types.ObjectId(req.schoolId);
+    const lr = await LeaveRequest.findOne({ _id: req.params.id, school_id: schoolId });
+    if (!lr) return res.status(404).json({ success: false, error: 'Leave request not found' });
+    if (lr.status !== 'pending') {
+      return res.status(400).json({ success: false, error: `Leave request is already ${lr.status}` });
+    }
+
+    lr.status = status;
+    lr.reviewNote = String(reviewNote || '').trim();
+    lr.reviewedBy = req.user._id;
+    lr.reviewedAt = new Date();
+    await lr.save();
+
+    if (status === 'approved') {
+      const ops = [];
+      const cursor = new Date(Date.UTC(
+        lr.fromDate.getUTCFullYear(),
+        lr.fromDate.getUTCMonth(),
+        lr.fromDate.getUTCDate()
+      ));
+      const end = new Date(Date.UTC(
+        lr.toDate.getUTCFullYear(),
+        lr.toDate.getUTCMonth(),
+        lr.toDate.getUTCDate()
+      ));
+      while (cursor <= end) {
+        const dayDate = new Date(cursor.getTime());
+        ops.push({
+          updateOne: {
+            filter: { school_id: schoolId, student_id: lr.student_id, date: dayDate },
+            update: { $set: { status: 'leave' } },
+            upsert: true,
+          },
+        });
+        cursor.setUTCDate(cursor.getUTCDate() + 1);
+      }
+      if (ops.length > 0) {
+        await Attendance.bulkWrite(ops);
+      }
+    }
+
+    res.json({ success: true, data: lr });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
   }
 });
 

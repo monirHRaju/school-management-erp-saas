@@ -79,6 +79,8 @@ app.get('/health', (_req, res) => {
 
 app.use('/api/auth/login', authLimiter);
 app.use('/api/auth/register', authLimiter);
+app.use('/api/auth/forgot-password/request', demoOtpLimiter);
+app.use('/api/auth/forgot-password/reset', authLimiter);
 app.use('/api/super-admin/login', authLimiter);
 app.use('/api/demo/request', demoOtpLimiter);
 app.use('/api/demo/verify', demoOtpLimiter);

@@ -15,7 +15,7 @@ router.use(requireActiveTenant());
 router.use(requireFeature('schoolNotices'));
 
 // ── Helper: build visibility filter for current user ──────────────────────────
-function buildVisibilityFilter(req) {
+async function buildVisibilityFilter(req) {
   const schoolId = new mongoose.Types.ObjectId(req.schoolId);
   const role = req.user.role;
   const userId = req.user._id;
@@ -29,6 +29,22 @@ function buildVisibilityFilter(req) {
         target_type: 'students',
         target_students: { $in: req.user.student_ids },
       });
+      const students = await Student.find({
+        _id: { $in: req.user.student_ids },
+        school_id: schoolId,
+      })
+        .select('class section')
+        .lean();
+      for (const s of students) {
+        if (!s.class) continue;
+        const secConds = [{ target_section: '' }];
+        if (s.section) secConds.push({ target_section: s.section });
+        orConditions.push({
+          target_type: 'class',
+          target_class: s.class,
+          $or: secConds,
+        });
+      }
     }
   } else {
     orConditions.push({ target_type: 'role', target_roles: role });
@@ -46,7 +62,7 @@ router.get('/', async (req, res) => {
     const pageNum = Math.max(1, parseInt(page) || 1);
     const limitNum = Math.min(100, Math.max(1, parseInt(limit) || 20));
 
-    const filter = buildVisibilityFilter(req);
+    const filter = await buildVisibilityFilter(req);
     const total = await SchoolNotice.countDocuments(filter);
     const notices = await SchoolNotice.find(filter)
       .sort({ createdAt: -1 })
@@ -77,7 +93,7 @@ router.get('/', async (req, res) => {
 // ── GET /unread-count ─────────────────────────────────────────────────────────
 router.get('/unread-count', async (req, res) => {
   try {
-    const filter = buildVisibilityFilter(req);
+    const filter = await buildVisibilityFilter(req);
     filter.read_by = { $ne: req.user._id };
     const count = await SchoolNotice.countDocuments(filter);
     res.json({ success: true, count });
@@ -89,13 +105,13 @@ router.get('/unread-count', async (req, res) => {
 // ── POST / — create notice ───────────────────────────────────────────────────
 router.post('/', requireRole('admin', 'staff', 'accountant'), async (req, res) => {
   try {
-    const { title, message, target_type, target_roles, target_students, target_users } = req.body;
+    const { title, message, target_type, target_roles, target_students, target_users, target_class, target_section } = req.body;
     const schoolId = new mongoose.Types.ObjectId(req.schoolId);
 
     if (!title?.trim() || !message?.trim()) {
       return res.status(400).json({ success: false, error: 'Title and message are required' });
     }
-    if (!['all', 'role', 'students', 'users'].includes(target_type)) {
+    if (!['all', 'role', 'students', 'users', 'class'].includes(target_type)) {
       return res.status(400).json({ success: false, error: 'Invalid target_type' });
     }
 
@@ -115,6 +131,14 @@ router.post('/', requireRole('admin', 'staff', 'accountant'), async (req, res) =
         return res.status(400).json({ success: false, error: 'At least one valid role is required' });
       }
       doc.target_roles = roles;
+    }
+
+    if (target_type === 'class') {
+      if (!target_class || !String(target_class).trim()) {
+        return res.status(400).json({ success: false, error: 'Class is required for class notices' });
+      }
+      doc.target_class = String(target_class).trim();
+      doc.target_section = target_section ? String(target_section).trim() : '';
     }
 
     if (target_type === 'students') {

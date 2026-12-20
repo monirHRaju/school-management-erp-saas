@@ -9,10 +9,12 @@ const schoolNoticeSchema = new mongoose.Schema(
     title: { type: String, required: true, trim: true },
     message: { type: String, required: true },
     type: { type: String, enum: ['manual', 'auto'], default: 'manual' },
-    target_type: { type: String, enum: ['all', 'role', 'students', 'users'], required: true },
-    target_roles: [{ type: String, enum: ['admin', 'staff', 'accountant', 'guardian'] }],
+    target_type: { type: String, enum: ['all', 'role', 'students', 'users', 'class'], required: true },
+    target_roles: [{ type: String, enum: ['admin', 'staff', 'accountant', 'guardian', 'teacher'] }],
     target_students: [{ type: mongoose.Schema.Types.ObjectId, ref: 'Student' }],
     target_users: [{ type: mongoose.Schema.Types.ObjectId, ref: 'User' }],
+    target_class: { type: String, trim: true, default: '' },
+    target_section: { type: String, trim: true, default: '' },
     read_by: [{ type: mongoose.Schema.Types.ObjectId, ref: 'User' }],
   },
   { timestamps: true }
@@ -20,5 +22,6 @@ const schoolNoticeSchema = new mongoose.Schema(
 
 schoolNoticeSchema.index({ school_id: 1, createdAt: -1 });
 schoolNoticeSchema.index({ school_id: 1, target_students: 1 });
+schoolNoticeSchema.index({ school_id: 1, target_class: 1 });
 
 module.exports = mongoose.model('SchoolNotice', schoolNoticeSchema);

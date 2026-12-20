@@ -2,6 +2,7 @@ const express = require('express');
 const mongoose = require('mongoose');
 const Fee = require('../models/Fee');
 const FeePayment = require('../models/FeePayment');
+const FeePaymentRequest = require('../models/FeePaymentRequest');
 const Income = require('../models/Income');
 const Transaction = require('../models/Transaction');
 const Student = require('../models/Student');
@@ -103,6 +104,110 @@ router.get('/', async (req, res) => {
       page: pageNum,
       totalPages: Math.ceil(total / limitNum),
     });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+// ── GET /api/fees/payment-requests — list guardian payment verification requests ──
+router.get('/payment-requests', async (req, res) => {
+  try {
+    const schoolId = new mongoose.Types.ObjectId(req.schoolId);
+    const { status } = req.query;
+    const filter = { school_id: schoolId };
+    if (status && ['pending', 'approved', 'rejected'].includes(status)) {
+      filter.status = status;
+    }
+
+    const [requests, pendingCount] = await Promise.all([
+      FeePaymentRequest.find(filter)
+        .populate('student_id', 'name class section rollNo studentId')
+        .populate('fee_id', 'category month total_fee paid_amount due_amount status description')
+        .populate('guardian_id', 'name phone')
+        .populate('reviewedBy', 'name')
+        .sort({ createdAt: -1 })
+        .limit(100)
+        .lean(),
+      FeePaymentRequest.countDocuments({ school_id: schoolId, status: 'pending' }),
+    ]);
+
+    res.json({ success: true, data: requests, pendingCount });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+// ── POST /api/fees/payment-requests/:id/approve ───────────────────────────────
+router.post('/payment-requests/:id/approve', requireRole('admin', 'accountant'), async (req, res) => {
+  try {
+    if (!mongoose.isValidObjectId(req.params.id)) {
+      return res.status(400).json({ success: false, error: 'Invalid request id' });
+    }
+    const schoolId = new mongoose.Types.ObjectId(req.schoolId);
+    const pr = await FeePaymentRequest.findOne({ _id: req.params.id, school_id: schoolId });
+    if (!pr) return res.status(404).json({ success: false, error: 'Payment request not found' });
+    if (pr.status !== 'pending') {
+      return res.status(400).json({ success: false, error: `Request is already ${pr.status}` });
+    }
+
+    const noteParts = [
+      `${String(pr.paymentMethod || 'online').toUpperCase()} TrxID: ${pr.transactionId}`,
+      pr.senderPhone ? `From: ${pr.senderPhone}` : '',
+      pr.note || '',
+    ].filter(Boolean);
+
+    const result = await collectSingleFeePayment({
+      schoolId,
+      feeId: pr.fee_id,
+      amount: pr.amount,
+      discount: 0,
+      note: noteParts.join(' · '),
+      userId: req.user._id,
+    });
+
+    if (!result.ok) {
+      return res.status(result.status).json({ success: false, error: result.error });
+    }
+
+    pr.status = 'approved';
+    pr.reviewedBy = req.user._id;
+    pr.reviewedAt = new Date();
+    pr.feePaymentId = result.feePayment._id;
+    await pr.save();
+
+    res.json({
+      success: true,
+      data: {
+        request: pr,
+        fee: result.fee,
+        feePayment: result.feePayment,
+      },
+    });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+// ── POST /api/fees/payment-requests/:id/reject ────────────────────────────────
+router.post('/payment-requests/:id/reject', requireRole('admin', 'accountant'), async (req, res) => {
+  try {
+    if (!mongoose.isValidObjectId(req.params.id)) {
+      return res.status(400).json({ success: false, error: 'Invalid request id' });
+    }
+    const schoolId = new mongoose.Types.ObjectId(req.schoolId);
+    const pr = await FeePaymentRequest.findOne({ _id: req.params.id, school_id: schoolId });
+    if (!pr) return res.status(404).json({ success: false, error: 'Payment request not found' });
+    if (pr.status !== 'pending') {
+      return res.status(400).json({ success: false, error: `Request is already ${pr.status}` });
+    }
+
+    pr.status = 'rejected';
+    pr.rejectionReason = String(req.body?.reason || '').trim();
+    pr.reviewedBy = req.user._id;
+    pr.reviewedAt = new Date();
+    await pr.save();
+
+    res.json({ success: true, data: pr });
   } catch (err) {
     res.status(500).json({ success: false, error: err.message });
   }

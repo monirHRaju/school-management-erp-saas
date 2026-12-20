@@ -22,6 +22,10 @@ const userSchema = new mongoose.Schema(
     subjects: [{ type: String, trim: true }],
     joiningDate: { type: Date },
     status: { type: String, enum: ['active', 'inactive'], default: 'active' },
+    mustChangePassword: { type: Boolean, default: false },
+    resetOtpHash: { type: String, select: false },
+    resetOtpExpiry: { type: Date, select: false },
+    resetOtpAttempts: { type: Number, default: 0, select: false },
   },
   { timestamps: true }
 );

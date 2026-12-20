@@ -4,6 +4,7 @@ import { useState, useEffect, useCallback } from 'react';
 import { useAuth } from '@/context/AuthContext';
 import { apiRequest } from '@/lib/api';
 import { getToken } from '@/lib/auth';
+import { useAcademicConfig } from '@/lib/useAcademicConfig';
 import {
   Loader2,
   Megaphone,
@@ -24,6 +25,8 @@ interface NoticeEntry {
   type: string;
   target_type: string;
   target_roles?: string[];
+  target_class?: string;
+  target_section?: string;
   created_by: { _id: string; name: string; role: string };
   isRead: boolean;
   createdAt: string;
@@ -45,18 +48,22 @@ interface UserOption {
   phone?: string;
 }
 
-type TargetType = 'all' | 'role' | 'students' | 'users';
+type TargetType = 'all' | 'role' | 'class' | 'students' | 'users';
 
 const ROLE_OPTIONS = [
   { value: 'admin', label: 'Admin' },
   { value: 'staff', label: 'Staff' },
   { value: 'accountant', label: 'Accountant' },
+  { value: 'teacher', label: 'Teacher' },
   { value: 'guardian', label: 'Guardian' },
 ];
 
 function targetLabel(n: NoticeEntry) {
   if (n.target_type === 'all') return 'Everyone';
   if (n.target_type === 'role') return (n.target_roles || []).join(', ');
+  if (n.target_type === 'class') {
+    return `Class ${n.target_class || ''}${n.target_section ? ` (${n.target_section})` : ''}`;
+  }
   if (n.target_type === 'students') return 'Specific students';
   if (n.target_type === 'users') return 'Specific users';
   return n.target_type;
@@ -64,6 +71,7 @@ function targetLabel(n: NoticeEntry) {
 
 export default function SchoolNoticesPage() {
   const { user, token } = useAuth();
+  const { classes, sections } = useAcademicConfig();
 
   // List state
   const [notices, setNotices] = useState<NoticeEntry[]>([]);
@@ -78,6 +86,8 @@ export default function SchoolNoticesPage() {
   const [message, setMessage] = useState('');
   const [targetType, setTargetType] = useState<TargetType>('all');
   const [selectedRoles, setSelectedRoles] = useState<string[]>([]);
+  const [targetClass, setTargetClass] = useState('');
+  const [targetSection, setTargetSection] = useState('');
   const [selectedStudents, setSelectedStudents] = useState<StudentOption[]>([]);
   const [selectedUsers, setSelectedUsers] = useState<UserOption[]>([]);
   const [studentSearch, setStudentSearch] = useState('');
@@ -199,6 +209,10 @@ export default function SchoolNoticesPage() {
       setComposeError('Select at least one role');
       return;
     }
+    if (targetType === 'class' && !targetClass) {
+      setComposeError('Select a target class');
+      return;
+    }
     if (targetType === 'students' && selectedStudents.length === 0) {
       setComposeError('Select at least one student');
       return;
@@ -216,6 +230,10 @@ export default function SchoolNoticesPage() {
         target_type: targetType,
       };
       if (targetType === 'role') body.target_roles = selectedRoles;
+      if (targetType === 'class') {
+        body.target_class = targetClass;
+        body.target_section = targetSection;
+      }
       if (targetType === 'students')
         body.target_students = selectedStudents.map((s) => s._id);
       if (targetType === 'users')
@@ -232,6 +250,8 @@ export default function SchoolNoticesPage() {
       setMessage('');
       setTargetType('all');
       setSelectedRoles([]);
+      setTargetClass('');
+      setTargetSection('');
       setSelectedStudents([]);
       setSelectedUsers([]);
       setShowCompose(false);
@@ -311,6 +331,7 @@ export default function SchoolNoticesPage() {
                 [
                   ['all', 'Everyone'],
                   ['role', 'By Role'],
+                  ['class', 'By Class'],
                   ['students', 'Specific Students'],
                   ['users', 'Specific Staff'],
                 ] as const
@@ -354,6 +375,38 @@ export default function SchoolNoticesPage() {
                   {r.label}
                 </label>
               ))}
+            </div>
+          )}
+
+          {/* Class + Section selector */}
+          {targetType === 'class' && (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block text-xs font-medium text-muted-foreground mb-1">Class</label>
+                <select
+                  value={targetClass}
+                  onChange={(e) => setTargetClass(e.target.value)}
+                  className="w-full rounded-lg border border-border bg-background px-3 py-2 text-sm text-foreground"
+                >
+                  <option value="">Select class</option>
+                  {classes.map((c) => (
+                    <option key={c} value={c}>{c}</option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-muted-foreground mb-1">Section (optional)</label>
+                <select
+                  value={targetSection}
+                  onChange={(e) => setTargetSection(e.target.value)}
+                  className="w-full rounded-lg border border-border bg-background px-3 py-2 text-sm text-foreground"
+                >
+                  <option value="">All sections</option>
+                  {sections.map((s) => (
+                    <option key={s} value={s}>{s}</option>
+                  ))}
+                </select>
+              </div>
             </div>
           )}
 

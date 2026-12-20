@@ -32,7 +32,7 @@ import {
 import { useAcademicConfig } from '@/lib/useAcademicConfig';
 import { apiRequest } from '@/lib/api';
 
-type Tab = 'mark' | 'monthly' | 'reports' | 'holidays';
+type Tab = 'mark' | 'monthly' | 'reports' | 'holidays' | 'leaves';
 type ReportType = 'class-monthly' | 'student-monthly' | 'student-yearly';
 
 const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
@@ -1291,6 +1291,168 @@ function HolidaysTab() {
 }
 
 // ═══════════════════════════════════════════════════════════════════════════════
+// Leave Requests Tab
+// ═══════════════════════════════════════════════════════════════════════════════
+interface DashboardLeaveRequest {
+  _id: string;
+  fromDate: string;
+  toDate: string;
+  reason: string;
+  status: 'pending' | 'approved' | 'rejected';
+  reviewNote?: string;
+  createdAt: string;
+  student_id?: { name?: string; class?: string; section?: string; rollNo?: string };
+  guardian_id?: { name?: string; phone?: string };
+}
+
+function LeaveRequestsTab() {
+  const { token } = useAuth();
+  const [requests, setRequests] = useState<DashboardLeaveRequest[]>([]);
+  const [statusFilter, setStatusFilter] = useState<'pending' | 'all'>('pending');
+  const [loading, setLoading] = useState(true);
+  const [busyId, setBusyId] = useState<string | null>(null);
+
+  const load = useCallback(async () => {
+    if (!token) return;
+    setLoading(true);
+    try {
+      const qs = statusFilter === 'pending' ? '?status=pending' : '';
+      const res = await apiRequest<{ success: boolean; data: DashboardLeaveRequest[] }>(
+        `/api/attendance/leave-requests${qs}`,
+        { token }
+      );
+      if (res.success) setRequests(res.data || []);
+    } catch {
+      setRequests([]);
+    } finally {
+      setLoading(false);
+    }
+  }, [token, statusFilter]);
+
+  useEffect(() => {
+    load();
+  }, [load]);
+
+  const handleReview = async (id: string, status: 'approved' | 'rejected') => {
+    if (!token) return;
+    setBusyId(id);
+    try {
+      const res = await apiRequest<{ success: boolean; error?: string }>(
+        `/api/attendance/leave-requests/${id}/review`,
+        {
+          method: 'POST',
+          token,
+          body: JSON.stringify({ status }),
+        }
+      );
+      if (res.success) {
+        toast.success(status === 'approved' ? 'Leave approved & marked in attendance.' : 'Leave request rejected.');
+        await load();
+      } else {
+        toast.error(res.error || 'Failed to update leave request.');
+      }
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : 'Failed to update leave request.');
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  return (
+    <div className="space-y-4">
+      <div className="flex items-center justify-between flex-wrap gap-2">
+        <p className="text-sm text-muted-foreground">
+          Review student leave applications submitted by guardians. Approving automatically marks attendance as Leave.
+        </p>
+        <div className="flex gap-1 rounded-lg border border-border bg-card p-1 text-xs">
+          <button
+            type="button"
+            onClick={() => setStatusFilter('pending')}
+            className={`px-3 py-1 rounded-md font-medium ${statusFilter === 'pending' ? 'bg-primary text-primary-foreground' : 'text-muted-foreground'}`}
+          >
+            Pending
+          </button>
+          <button
+            type="button"
+            onClick={() => setStatusFilter('all')}
+            className={`px-3 py-1 rounded-md font-medium ${statusFilter === 'all' ? 'bg-primary text-primary-foreground' : 'text-muted-foreground'}`}
+          >
+            All
+          </button>
+        </div>
+      </div>
+
+      {loading ? (
+        <div className="flex items-center justify-center py-10">
+          <Loader2 className="w-5 h-5 animate-spin text-muted-foreground" />
+        </div>
+      ) : requests.length === 0 ? (
+        <div className="rounded-xl border border-border bg-card p-8 text-center text-sm text-muted-foreground">
+          No leave requests found.
+        </div>
+      ) : (
+        <div className="space-y-2">
+          {requests.map((lr) => (
+            <div key={lr._id} className="rounded-xl border border-border bg-card p-4 flex flex-wrap items-center justify-between gap-3">
+              <div className="space-y-1 min-w-0">
+                <p className="font-medium text-foreground text-sm">
+                  {lr.student_id?.name || 'Student'} ({lr.student_id?.class || '—'}
+                  {lr.student_id?.section ? `-${lr.student_id.section}` : ''}
+                  {lr.student_id?.rollNo ? ` · Roll ${lr.student_id.rollNo}` : ''})
+                </p>
+                <p className="text-xs text-primary font-medium">
+                  {new Date(lr.fromDate).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', timeZone: 'UTC' })}
+                  {' → '}
+                  {new Date(lr.toDate).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric', timeZone: 'UTC' })}
+                </p>
+                <p className="text-xs text-muted-foreground">{lr.reason}</p>
+                {lr.guardian_id?.name && (
+                  <p className="text-[11px] text-muted-foreground">
+                    Requested by: {lr.guardian_id.name} ({lr.guardian_id.phone})
+                  </p>
+                )}
+              </div>
+              <div className="flex items-center gap-2 shrink-0">
+                {lr.status === 'pending' ? (
+                  <>
+                    <button
+                      type="button"
+                      disabled={busyId === lr._id}
+                      onClick={() => handleReview(lr._id, 'rejected')}
+                      className="rounded-lg border border-red-500/30 px-3 py-1.5 text-xs font-medium text-red-500 hover:bg-red-500/10 disabled:opacity-50"
+                    >
+                      Reject
+                    </button>
+                    <button
+                      type="button"
+                      disabled={busyId === lr._id}
+                      onClick={() => handleReview(lr._id, 'approved')}
+                      className="rounded-lg bg-primary px-3 py-1.5 text-xs font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
+                    >
+                      Approve
+                    </button>
+                  </>
+                ) : (
+                  <span
+                    className={`px-2.5 py-0.5 rounded-full text-xs font-medium capitalize ${
+                      lr.status === 'approved'
+                        ? 'bg-green-500/10 text-green-600 dark:text-green-400'
+                        : 'bg-red-500/10 text-red-500'
+                    }`}
+                  >
+                    {lr.status}
+                  </span>
+                )}
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ═══════════════════════════════════════════════════════════════════════════════
 // Main Page
 // ═══════════════════════════════════════════════════════════════════════════════
 const TABS: { key: Tab; label: string; icon: typeof Users }[] = [
@@ -1298,6 +1460,7 @@ const TABS: { key: Tab; label: string; icon: typeof Users }[] = [
   { key: 'monthly', label: 'Monthly View', icon: CalendarDays },
   { key: 'reports', label: 'Reports', icon: BarChart3 },
   { key: 'holidays', label: 'Holidays', icon: PartyPopper },
+  { key: 'leaves', label: 'Leave Requests', icon: FileText },
 ];
 
 export default function AttendancePage() {
@@ -1329,6 +1492,7 @@ export default function AttendancePage() {
       {tab === 'monthly' && <MonthlyViewTab />}
       {tab === 'reports' && <ReportsTab />}
       {tab === 'holidays' && <HolidaysTab />}
+      {tab === 'leaves' && <LeaveRequestsTab />}
     </div>
   );
 }

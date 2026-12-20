@@ -8,6 +8,7 @@ export interface User {
   name: string;
   role: 'admin' | 'staff' | 'accountant' | 'guardian' | 'teacher';
   student_ids?: string[];
+  mustChangePassword?: boolean;
 }
 
 export interface School {

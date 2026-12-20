@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { useTranslations } from 'next-intl';
-import { CreditCard, Loader2, Calendar, Users, UserPlus, FileText, Eye, Trash2, Printer } from 'lucide-react';
+import { CreditCard, Loader2, Calendar, Users, UserPlus, FileText, Eye, Trash2, Printer, CheckCircle2, XCircle } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { useAuth } from '@/context/AuthContext';
 import { apiRequest } from '@/lib/api';
@@ -136,6 +136,82 @@ export default function FeesPage() {
   // Delete confirm
   const [feeToDelete, setFeeToDelete] = useState<Fee | null>(null);
   const [deleting, setDeleting] = useState(false);
+
+  // Guardian Payment Requests verification queue
+  interface PaymentReqRow {
+    _id: string;
+    amount: number;
+    paymentMethod: string;
+    transactionId: string;
+    senderPhone?: string;
+    note?: string;
+    status: string;
+    createdAt: string;
+    student_id?: { name?: string; class?: string; section?: string; rollNo?: string };
+    fee_id?: { category?: string; month?: string; due_amount?: number };
+    guardian_id?: { name?: string; phone?: string };
+  }
+  const [paymentRequests, setPaymentRequests] = useState<PaymentReqRow[]>([]);
+  const [reviewingReqId, setReviewingReqId] = useState<string | null>(null);
+
+  const fetchPaymentRequests = useCallback(async () => {
+    if (!token) return;
+    try {
+      const res = await apiRequest<{ success: boolean; data: PaymentReqRow[] }>(
+        '/api/fees/payment-requests?status=pending',
+        { token }
+      );
+      if (res.success) setPaymentRequests(res.data || []);
+    } catch {
+      /* ignore */
+    }
+  }, [token]);
+
+  useEffect(() => {
+    fetchPaymentRequests();
+  }, [fetchPaymentRequests]);
+
+  const handleApproveRequest = async (reqId: string) => {
+    if (!token) return;
+    setReviewingReqId(reqId);
+    try {
+      const res = await apiRequest<{ success: boolean; error?: string }>(
+        `/api/fees/payment-requests/${reqId}/approve`,
+        { method: 'POST', token }
+      );
+      if (res.success) {
+        toast.success('Payment request approved & recorded.');
+        await Promise.all([fetchPaymentRequests(), fetchFees(page)]);
+      } else {
+        toast.error(res.error || 'Failed to approve');
+      }
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : 'Failed to approve');
+    } finally {
+      setReviewingReqId(null);
+    }
+  };
+
+  const handleRejectRequest = async (reqId: string) => {
+    if (!token) return;
+    setReviewingReqId(reqId);
+    try {
+      const res = await apiRequest<{ success: boolean; error?: string }>(
+        `/api/fees/payment-requests/${reqId}/reject`,
+        { method: 'POST', token, body: JSON.stringify({ reason: 'Could not verify transaction' }) }
+      );
+      if (res.success) {
+        toast.success('Payment request rejected.');
+        await fetchPaymentRequests();
+      } else {
+        toast.error(res.error || 'Failed to reject');
+      }
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : 'Failed to reject');
+    } finally {
+      setReviewingReqId(null);
+    }
+  };
 
   // Load categories + school settings
   useEffect(() => {
@@ -390,6 +466,65 @@ export default function FeesPage() {
           </CardContent>
         </Card>
       </div>
+
+      {/* Guardian Pending Payment Verification Queue */}
+      {paymentRequests.length > 0 && (
+        <Card className="border-amber-500/30 bg-amber-500/[0.03]">
+          <CardHeader className="pb-3">
+            <CardTitle className="text-base flex items-center justify-between gap-2">
+              <span className="flex items-center gap-2">
+                <CreditCard className="h-4 w-4 text-amber-500" />
+                Guardian Payment Verification Queue
+              </span>
+              <span className="rounded-full bg-amber-500/15 px-2.5 py-0.5 text-xs font-semibold text-amber-600 dark:text-amber-400">
+                {paymentRequests.length} pending
+              </span>
+            </CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-2">
+            {paymentRequests.map((pr) => (
+              <div
+                key={pr._id}
+                className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border bg-card p-3 text-sm"
+              >
+                <div className="min-w-0 space-y-0.5">
+                  <p className="font-medium text-foreground">
+                    {pr.student_id?.name || 'Student'} ({pr.student_id?.class || '—'}) ·{' '}
+                    <span className="capitalize">{(pr.fee_id?.category || 'Fee').replace(/_/g, ' ')}</span>
+                    {pr.fee_id?.month ? ` (${pr.fee_id.month})` : ''} — ৳{pr.amount.toLocaleString()}
+                  </p>
+                  <p className="text-xs text-muted-foreground">
+                    {pr.paymentMethod.toUpperCase()} · TrxID: <span className="font-mono text-foreground">{pr.transactionId}</span>
+                    {pr.senderPhone ? ` · From: ${pr.senderPhone}` : ''}
+                    {pr.guardian_id?.name ? ` · Guardian: ${pr.guardian_id.name}` : ''}
+                  </p>
+                </div>
+                {(user?.role === 'admin' || user?.role === 'accountant') && (
+                  <div className="flex items-center gap-2 shrink-0">
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      disabled={reviewingReqId === pr._id}
+                      onClick={() => handleRejectRequest(pr._id)}
+                      className="text-red-500 hover:text-red-600 gap-1"
+                    >
+                      <XCircle className="h-3.5 w-3.5" /> Reject
+                    </Button>
+                    <Button
+                      size="sm"
+                      disabled={reviewingReqId === pr._id}
+                      onClick={() => handleApproveRequest(pr._id)}
+                      className="gap-1"
+                    >
+                      <CheckCircle2 className="h-3.5 w-3.5" /> Approve
+                    </Button>
+                  </div>
+                )}
+              </div>
+            ))}
+          </CardContent>
+        </Card>
+      )}
 
       {/* Section 1: Generate Monthly Fees */}
       <Card>
