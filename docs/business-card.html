@@ -1,0 +1,85 @@
+<!DOCTYPE html>
+<html lang="bn">
+<head>
+<meta charset="UTF-8">
+<title>বিজনেস কার্ড — আমার অ্যাপ</title>
+<link href="https://fonts.googleapis.com/css2?family=Hind+Siliguri:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+  /* প্রিন্ট: A4 তে ১০টি কার্ড (২ কলাম × ৫ সারি), কার্ডের মাপ ৯০×৫৫ মিমি */
+  @page { size: A4; margin: 0; }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: 'Hind Siliguri', system-ui, sans-serif; background: #e2e8f0; color: #0f172a; }
+  .note { padding: 12px; text-align: center; font-size: 14px; }
+  .sheet { width: 210mm; margin: 0 auto 10mm; background: #fff; padding: 10mm 15mm; display: grid;
+           grid-template-columns: 90mm 90mm; grid-auto-rows: 55mm; justify-content: center; }
+  .card { width: 90mm; height: 55mm; position: relative; overflow: hidden; outline: 0.2mm dashed #94a3b8; }
+
+  /* সামনের পাশ */
+  .front { background: linear-gradient(135deg, #0d1b2a 0%, #1b3a5c 100%); color: #fff; padding: 6mm 6mm 6mm 7mm; }
+  .front::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 2mm; background: #e8471d; }
+  .brand { font-size: 15pt; font-weight: 700; line-height: 1; }
+  .brand span { color: #e8471d; }
+  .tag { font-size: 6.5pt; color: #cbd5e1; margin-top: 1mm; }
+  .name { margin-top: 8mm; font-size: 13pt; font-weight: 700; }
+  .role { font-size: 7.5pt; color: #fdba74; }
+  .info { margin-top: 3.5mm; font-size: 7.5pt; line-height: 1.55; }
+  .info b { color: #fdba74; font-weight: 600; }
+
+  /* পেছনের পাশ */
+  .back { background: #fff; padding: 5mm 6mm; border-top: 2mm solid #e8471d; }
+  .back h3 { font-size: 9.5pt; color: #0d1b2a; margin-bottom: 1.5mm; }
+  .back ul { list-style: none; font-size: 7.5pt; line-height: 1.55; }
+  .back li::before { content: "✓ "; color: #e8471d; font-weight: 700; }
+  .offer { margin-top: 2.5mm; background: #fff4ee; border-left: 1mm solid #e8471d; padding: 1.5mm 2.5mm;
+           font-size: 7.5pt; font-weight: 600; color: #0d1b2a; }
+  .url { position: absolute; left: 6mm; bottom: 4mm; font-size: 7pt; color: #475569; }
+  .qr { position: absolute; right: 5mm; bottom: 4mm; width: 16mm; height: 16mm; border: 0.3mm solid #0d1b2a;
+        display: flex; align-items: center; justify-content: center; font-size: 5pt; text-align: center; color: #64748b; }
+
+  @media print { body { background: #fff; } .note { display: none; } .sheet { margin: 0; page-break-after: always; } }
+</style>
+</head>
+<body>
+<div class="note">প্রিন্ট করতে Ctrl+P → "Margins: None" ও "Background graphics" চালু করুন। পেছনের পাশ আলাদা পাতায় আছে। ডবল-সাইড প্রিন্ট করলে "Flip on short edge" দিন।</div>
+
+<!-- সামনের পাশ × ১০ -->
+<div class="sheet" id="fronts"></div>
+<!-- পেছনের পাশ × ১০ -->
+<div class="sheet" id="backs"></div>
+
+<template id="tf">
+  <div class="card front">
+    <div class="brand">আমার <span>অ্যাপ</span></div>
+    <div class="tag">স্কুল • মাদরাসা • কিন্ডারগার্টেন ম্যানেজমেন্ট সফটওয়্যার</div>
+    <div class="name">[আপনার নাম]</div>
+    <div class="role">প্রতিষ্ঠাতা / ব্যবসায়িক প্রতিনিধি</div>
+    <div class="info">
+      <div><b>মোবাইল/WhatsApp:</b> [০১XXX-XXXXXX]</div>
+      <div><b>ইমেইল:</b> [your@email.com]</div>
+      <div><b>ওয়েব:</b> [আপনার-ওয়েবসাইট.com]</div>
+    </div>
+  </div>
+</template>
+
+<template id="tb">
+  <div class="card back">
+    <h3>আপনার প্রতিষ্ঠান চলুক সহজে</h3>
+    <ul>
+      <li>ছাত্র ভর্তি ও ফি কালেকশন</li>
+      <li>হাজিরা ও SMS</li>
+      <li>পরীক্ষা ও রেজাল্ট</li>
+      <li>অভিভাবক মোবাইল পোর্টাল</li>
+    </ul>
+    <div class="offer">🎁 ১ মাস ফ্রি ট্রায়াল • ফ্রি সেটআপ</div>
+    <div class="url">[আপনার-ওয়েবসাইট.com]/try-demo</div>
+    <div class="qr">QR কোড<br>এখানে বসান</div>
+  </div>
+</template>
+
+<script>
+  const fill = (tpl, el) => { for (let i = 0; i < 10; i++) el.appendChild(document.getElementById(tpl).content.cloneNode(true)); };
+  fill('tf', document.getElementById('fronts'));
+  fill('tb', document.getElementById('backs'));
+</script>
+</body>
+</html>
