@@ -291,6 +291,12 @@ export default function StudentsPage() {
                 {t('admitCards')}
               </Button>
             </Link>
+            <Link href="/dashboard/students/id-card">
+              <Button variant="outline" className="gap-1.5">
+                <CreditCard className="h-4 w-4" />
+                {t('idCards')}
+              </Button>
+            </Link>
             <Button
               variant="outline"
               className="gap-1.5"
@@ -809,11 +815,20 @@ export default function StudentsPage() {
           )}
           <DialogFooter className="gap-2 print:hidden flex-wrap">
             {detailsStudent && (
-              <Link href={`/dashboard/students/${detailsStudent._id}`} className="mr-auto">
-                <Button type="button" variant="secondary" className="gap-2">
-                  <Eye className="h-4 w-4" /> Full Profile
-                </Button>
-              </Link>
+              <div className="mr-auto flex items-center gap-2">
+                <Link href={`/dashboard/students/${detailsStudent._id}`}>
+                  <Button type="button" variant="secondary" className="gap-2">
+                    <Eye className="h-4 w-4" /> Full Profile
+                  </Button>
+                </Link>
+                {canManage && (
+                  <Link href={`/dashboard/students/id-card?studentId=${detailsStudent._id}`}>
+                    <Button type="button" variant="outline" className="gap-2">
+                      <IdCard className="h-4 w-4" /> {t('idCard')}
+                    </Button>
+                  </Link>
+                )}
+              </div>
             )}
             <Button
               type="button"

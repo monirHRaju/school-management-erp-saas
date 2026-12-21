@@ -565,16 +565,28 @@ export default function StudentProfilePage() {
                   </Button>
                 )}
                 {canManage && (
-                  <Link href="/dashboard/students/admit-card">
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      className="h-7 rounded-full px-3 text-xs gap-1.5"
-                    >
-                      <IdCard className="h-3.5 w-3.5" /> Admit Card
-                    </Button>
-                  </Link>
+                  <>
+                    <Link href="/dashboard/students/admit-card">
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        className="h-7 rounded-full px-3 text-xs gap-1.5"
+                      >
+                        <IdCard className="h-3.5 w-3.5" /> Admit Card
+                      </Button>
+                    </Link>
+                    <Link href={`/dashboard/students/id-card?studentId=${s._id}`}>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        className="h-7 rounded-full px-3 text-xs gap-1.5"
+                      >
+                        <CreditCard className="h-3.5 w-3.5" /> Student ID Card
+                      </Button>
+                    </Link>
+                  </>
                 )}
                 {canManage && (
                   <Button

@@ -103,7 +103,8 @@ const navItems: NavItem[] = [
     children: [
       { href: '/dashboard/students', labelKey: 'allStudents', icon: List },
       { href: '/dashboard/students/promote', labelKey: 'promoteStudents', icon: TrendingUp, roles: ['admin', 'staff'] },
-      { href: '/dashboard/students/admit-card', labelKey: 'admitCard', icon: IdCard, requiredFeature: 'admitCardsAndIds' },
+      { href: '/dashboard/students/admit-card', labelKey: 'admitCard', icon: FileText, requiredFeature: 'admitCardsAndIds' },
+      { href: '/dashboard/students/id-card', labelKey: 'studentIdCard', icon: IdCard, requiredFeature: 'admitCardsAndIds' },
     ],
   },
   {
