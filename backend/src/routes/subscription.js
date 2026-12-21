@@ -99,6 +99,22 @@ router.get('/usage', authMiddleware, requireRole('admin'), async (req, res) => {
   }
 });
 
+// GET /api/subscription/public-plans — unauthenticated catalog of active public plans for landing & registration
+router.get('/public-plans', async (_req, res) => {
+  try {
+    const plans = await SubscriptionPlan.find({
+      isActive: true,
+      isPublic: { $ne: false },
+    })
+      .select('name slug description badgeText price currency pricing monthlyBonusSms maxStudents maxAdmins limits features mostPopular order')
+      .sort({ order: 1 })
+      .lean();
+    res.json({ success: true, data: plans });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
 // GET /api/subscription/plans — all active public plans (for upgrade comparison)
 router.get('/plans', authMiddleware, requireRole('admin'), async (req, res) => {
   try {

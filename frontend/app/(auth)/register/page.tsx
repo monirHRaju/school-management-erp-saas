@@ -8,36 +8,7 @@ import {
   Globe, Upload, ArrowRight, ArrowLeft, Check, Zap,
 } from 'lucide-react';
 import { useAuth } from '@/context/AuthContext';
-
-// ─── Plan picker data ────────────────────────────────────────────────────────
-
-const plans = [
-  {
-    key: 'free',
-    name: 'Free',
-    price: '৳0',
-    period: 'forever',
-    students: 'Up to 50 students',
-    color: 'zinc',
-  },
-  {
-    key: 'pro',
-    name: 'Pro',
-    price: '৳999',
-    period: '/month',
-    students: 'Unlimited students',
-    color: 'indigo',
-    popular: true,
-  },
-  {
-    key: 'enterprise',
-    name: 'Enterprise',
-    price: 'Custom',
-    period: '',
-    students: 'Unlimited + API',
-    color: 'violet',
-  },
-];
+import { FALLBACK_PUBLIC_PLANS, fetchPublicPlans, type PublicPlan } from '@/lib/publicPlans';
 
 // ─── Step indicator ──────────────────────────────────────────────────────────
 
@@ -111,7 +82,22 @@ export default function RegisterPage() {
   const [confirmPassword, setConfirmPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirm, setShowConfirm] = useState(false);
-  const [selectedPlan, setSelectedPlan] = useState('pro');
+  const [selectedPlan, setSelectedPlan] = useState('free');
+  const [plans, setPlans] = useState<PublicPlan[]>(FALLBACK_PUBLIC_PLANS);
+
+  useEffect(() => {
+    const paramPlan = new URLSearchParams(window.location.search).get('plan')?.toLowerCase();
+    if (paramPlan && ['free', 'standard', 'pro'].includes(paramPlan)) {
+      setSelectedPlan(paramPlan);
+    }
+    let active = true;
+    fetchPublicPlans().then((data) => {
+      if (active && data.length > 0) setPlans(data);
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const [error, setError] = useState('');
   const [submitting, setSubmitting] = useState(false);
@@ -185,7 +171,7 @@ export default function RegisterPage() {
       {/* Header */}
       <div className="mb-6">
         <h1 className="text-3xl font-extrabold text-white">Create your school</h1>
-        <p className="mt-2 text-zinc-500">Start your 14-day free trial. No credit card required.</p>
+        <p className="mt-2 text-zinc-500">Start free for up to 50 students. No credit card required.</p>
       </div>
 
       <StepIndicator step={step} />
@@ -415,36 +401,45 @@ export default function RegisterPage() {
             {/* Plan picker */}
             <div>
               <p className="text-sm font-medium text-zinc-400 mb-2">
-                Preferred Plan <span className="text-zinc-600 font-normal">(informational)</span>
+                Intended Plan <span className="text-zinc-600 font-normal">(upgrade anytime from dashboard)</span>
               </p>
               <div className="grid grid-cols-3 gap-2">
-                {plans.map((p) => (
-                  <button
-                    key={p.key}
-                    type="button"
-                    onClick={() => setSelectedPlan(p.key)}
-                    className={`relative rounded-xl border p-3 text-left transition-all ${
-                      selectedPlan === p.key
-                        ? 'border-indigo-500/60 bg-indigo-500/10'
-                        : 'border-zinc-700/50 bg-zinc-900 hover:border-zinc-600'
-                    }`}
-                  >
-                    {p.popular && (
-                      <span className="absolute -top-2 left-1/2 -translate-x-1/2 text-[10px] bg-indigo-600 text-white font-bold px-2 py-0.5 rounded-full flex items-center gap-0.5">
-                        <Zap className="w-2.5 h-2.5" />Best
-                      </span>
-                    )}
-                    <p className={`text-sm font-bold ${selectedPlan === p.key ? 'text-indigo-300' : 'text-zinc-200'}`}>
-                      {p.name}
-                    </p>
-                    <p className="text-xs font-semibold text-zinc-400 mt-0.5">{p.price}<span className="text-zinc-600 font-normal">{p.period}</span></p>
-                    <p className="text-[10px] text-zinc-600 mt-1 leading-tight">{p.students}</p>
-                  </button>
-                ))}
+                {plans.map((p) => {
+                  const monthly = p.pricing?.monthly ?? p.price ?? 0;
+                  const maxStudents = p.limits?.maxStudents ?? p.maxStudents;
+                  return (
+                    <button
+                      key={p.slug}
+                      type="button"
+                      onClick={() => setSelectedPlan(p.slug)}
+                      className={`relative rounded-xl border p-3 text-left transition-all ${
+                        selectedPlan === p.slug
+                          ? 'border-indigo-500/60 bg-indigo-500/10'
+                          : 'border-zinc-700/50 bg-zinc-900 hover:border-zinc-600'
+                      }`}
+                    >
+                      {p.mostPopular && (
+                        <span className="absolute -top-2 left-1/2 -translate-x-1/2 text-[10px] bg-indigo-600 text-white font-bold px-2 py-0.5 rounded-full flex items-center gap-0.5 whitespace-nowrap">
+                          <Zap className="w-2.5 h-2.5" />Popular
+                        </span>
+                      )}
+                      <p className={`text-sm font-bold ${selectedPlan === p.slug ? 'text-indigo-300' : 'text-zinc-200'}`}>
+                        {p.name}
+                      </p>
+                      <p className="text-xs font-semibold text-zinc-400 mt-0.5">
+                        ৳{monthly.toLocaleString()}
+                        <span className="text-zinc-600 font-normal">{monthly === 0 ? ' forever' : '/mo'}</span>
+                      </p>
+                      <p className="text-[10px] text-zinc-500 mt-1 leading-tight">
+                        {maxStudents === -1 ? 'Unlimited students' : `Up to ${maxStudents} students`}
+                      </p>
+                    </button>
+                  );
+                })}
               </div>
-              <p className="mt-2 text-xs text-zinc-600 flex items-center gap-1">
+              <p className="mt-2 text-xs text-zinc-500 flex items-center gap-1">
                 <span className="text-amber-500">★</span>
-                All accounts start with a 14-day free trial. Plan activated by our team.
+                New schools start active on the Free plan (50 students). Upgrade to Standard or Pro anytime in Dashboard → Subscription.
               </p>
             </div>
 

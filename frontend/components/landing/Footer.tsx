@@ -1,29 +1,22 @@
 import Link from 'next/link';
-import { GraduationCap, MapPin, Mail, Phone, Facebook, Youtube, Twitter, Linkedin } from 'lucide-react';
+import { GraduationCap, MapPin, Mail, Phone, ArrowRight } from 'lucide-react';
 
 const FEATURES_LINKS = [
-  { label: 'অনলাইন ভর্তি', href: '#features' },
-  { label: 'ফি কালেকশন ও রিপোর্ট', href: '#features' },
-  { label: 'শিক্ষার্থী ও শিক্ষক তালিকা', href: '#features' },
-  { label: 'ID ও অ্যাডমিট কার্ড', href: '#features' },
-  { label: 'SMS ও ইমেইল নোটিশ', href: '#features' },
+  { label: 'শিক্ষার্থী ও প্রমোশন', href: '#features' },
+  { label: 'ফি কালেকশন ও আয়-ব্যয়', href: '#features' },
+  { label: 'পরীক্ষা ও ট্যাবুলেশন', href: '#features' },
+  { label: 'অভিভাবক পোর্টাল ও SMS', href: '#features' },
+  { label: 'স্কুলের নিজস্ব ওয়েবসাইট', href: '#features' },
 ];
 
 const QUICK_LINKS = [
   { label: 'হোম', href: '#home' },
-  { label: 'কাদের জন্য', href: '#features' },
+  { label: 'ফিচারসমূহ', href: '#features' },
   { label: 'কেন আমার স্কুল', href: '#why' },
-  { label: 'রিপোর্টসমূহ', href: '#reports' },
+  { label: 'প্রাইসিং', href: '#pricing' },
   { label: 'সহায়তা ও গাইড', href: '/help' },
   { label: 'ব্লগ', href: '/blog' },
-  { label: 'ডেমো দেখুন', href: '/try-demo' },
-];
-
-const SOCIAL = [
-  { icon: Facebook, href: '#', label: 'Facebook' },
-  { icon: Youtube, href: '#', label: 'YouTube' },
-  { icon: Twitter, href: '#', label: 'Twitter' },
-  { icon: Linkedin, href: '#', label: 'LinkedIn' },
+  { label: 'লগইন', href: '/login' },
 ];
 
 export default function Footer() {
@@ -42,13 +35,13 @@ export default function Footer() {
               </span>
             </Link>
             <p className="text-sm leading-relaxed mb-5">
-              আমার স্কুল হলো একটি আধুনিক শিক্ষা প্রতিষ্ঠান ব্যবস্থাপনা সফটওয়্যার, যা স্কুল, কলেজ
-              এবং মাদ্রাসার কার্যক্রম ডিজিটাল করে তোলে।
+              আমার স্কুল হলো একটি আধুনিক ক্লাউড শিক্ষা প্রতিষ্ঠান ব্যবস্থাপনা সফটওয়্যার, যা স্কুল, কলেজ,
+              মাদ্রাসা ও কোচিং সেন্টারের কার্যক্রম ডিজিটাল করে তোলে।
             </p>
             <div className="space-y-2 text-sm">
               <div className="flex items-start gap-2">
                 <MapPin className="w-4 h-4 text-[#E8471D] mt-0.5 shrink-0" />
-                <span>উত্তর দত্তপাড়া, টেকবাড়ি, এরশাদনগর-১৭১২, টঙ্গী পূর্ব, গাজীপুর, বাংলাদেশ</span>
+                <span>উত্তর দত্তপাড়া, টেকবাড়ি, এরশাদনগর-১৭১২, টঙ্গী পূর্ব, গাজীপুর, বাংলাদেশ</span>
               </div>
               <div className="flex items-center gap-2">
                 <Mail className="w-4 h-4 text-[#E8471D] shrink-0" />
@@ -67,7 +60,7 @@ export default function Footer() {
 
           {/* Features */}
           <div>
-            <h4 className="text-white font-bold mb-4">ফিচারস</h4>
+            <h4 className="text-white font-bold mb-4">প্রধান ফিচারসমূহ</h4>
             <ul className="space-y-2">
               {FEATURES_LINKS.map((l) => (
                 <li key={l.label}>
@@ -88,47 +81,43 @@ export default function Footer() {
             <ul className="space-y-2">
               {QUICK_LINKS.map((l) => (
                 <li key={l.label}>
-                  <Link href={l.href} className="text-sm hover:text-[#E8471D] transition-colors">
-                    {l.label}
-                  </Link>
+                  {l.href.startsWith('#') ? (
+                    <a href={l.href} className="text-sm hover:text-[#E8471D] transition-colors">
+                      {l.label}
+                    </a>
+                  ) : (
+                    <Link href={l.href} className="text-sm hover:text-[#E8471D] transition-colors">
+                      {l.label}
+                    </Link>
+                  )}
                 </li>
               ))}
             </ul>
           </div>
 
-          {/* Social + Stats */}
+          {/* Get Started card */}
           <div>
-            <h4 className="text-white font-bold mb-4">ফলো করুন</h4>
-            <div className="flex gap-3 mb-6">
-              {SOCIAL.map((s) => {
-                const Icon = s.icon;
-                return (
-                  <a
-                    key={s.label}
-                    href={s.href}
-                    aria-label={s.label}
-                    className="w-9 h-9 rounded-full bg-white/10 flex items-center justify-center hover:bg-[#E8471D] transition-colors duration-200"
-                  >
-                    <Icon className="w-4 h-4" />
-                  </a>
-                );
-              })}
-            </div>
-
-            <div className="bg-white/5 border border-white/10 rounded-xl p-4">
-              <p className="text-xs font-semibold text-white mb-3">ভিজিটর পরিসংখ্যান</p>
-              <div className="grid grid-cols-2 gap-3 text-center">
-                {[
-                  { label: 'আজকের', value: '১২' },
-                  { label: 'মাসের', value: '৫৭১' },
-                  { label: 'সাপ্তাহিক', value: '৯২' },
-                  { label: 'সর্বমোট', value: '১,৪২১' },
-                ].map((v) => (
-                  <div key={v.label}>
-                    <p className="text-xs text-gray-500">{v.label}</p>
-                    <p className="text-sm font-bold text-white">{v.value}</p>
-                  </div>
-                ))}
+            <h4 className="text-white font-bold mb-4">শুরু করুন</h4>
+            <div className="bg-white/5 border border-white/10 rounded-2xl p-5 space-y-3">
+              <p className="text-sm text-white font-semibold">
+                ৫০ জন শিক্ষার্থী পর্যন্ত সম্পূর্ণ ফ্রি
+              </p>
+              <p className="text-xs text-gray-400 leading-relaxed">
+                কয়েক মিনিটেই আপনার প্রতিষ্ঠানের অ্যাকাউন্ট তৈরি করে ড্যাশবোর্ড ব্যবহার শুরু করুন অথবা লাইভ ডেমো দেখুন।
+              </p>
+              <div className="flex flex-col gap-2 pt-1">
+                <Link
+                  href="/register"
+                  className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 text-xs font-bold text-white bg-[#E8471D] rounded-full hover:bg-[#CC3D18] transition-colors"
+                >
+                  ফ্রি অ্যাকাউন্ট খুলুন <ArrowRight className="w-3.5 h-3.5" />
+                </Link>
+                <Link
+                  href="/try-demo"
+                  className="inline-flex items-center justify-center px-4 py-2.5 text-xs font-semibold text-gray-200 bg-white/10 rounded-full hover:bg-white/15 transition-colors"
+                >
+                  লাইভ ডেমো দেখুন
+                </Link>
               </div>
             </div>
           </div>
@@ -137,11 +126,16 @@ export default function Footer() {
 
       {/* Bottom bar */}
       <div className="border-t border-white/10 py-5">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-gray-600">
-          <p>© ২০২৬ আমার স্কুল। সর্বস্বত্ব সংরক্ষিত।</p>
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-gray-500">
+          <p>© {new Date().getFullYear()} আমার স্কুল। সর্বস্বত্ব সংরক্ষিত।</p>
           <p>
             Developed by{' '}
-            <a href="https://monir-h-raju.web.app/" target="_blank"  className="text-[#E8471D] hover:underline">
+            <a
+              href="https://monir-h-raju.web.app/"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="text-[#E8471D] hover:underline"
+            >
               Monir Hossain Raju
             </a>
           </p>

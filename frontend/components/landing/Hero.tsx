@@ -14,6 +14,15 @@ const fadeUp = {
   }),
 };
 
+const HERO_PILLS = [
+  'শিক্ষার্থী ও প্রমোশন',
+  'ফি, রসিদ ও আয়-ব্যয়',
+  'পরীক্ষা ও ট্যাবুলেশন',
+  'অভিভাবক পোর্টাল',
+  'অটো SMS অ্যালার্ট',
+  'স্কুল ওয়েবসাইট',
+];
+
 export default function Hero() {
   return (
     <section
@@ -41,10 +50,10 @@ export default function Hero() {
               variants={fadeUp}
               initial="hidden"
               animate="show"
-              className="inline-flex items-center gap-2 text-sm font-medium text-gray-500"
+              className="inline-flex items-center gap-2 text-sm font-medium text-gray-600 bg-orange-50/80 border border-orange-100 px-3.5 py-1 rounded-full"
             >
               <span className="w-2 h-2 rounded-full bg-[#E8471D] animate-pulse" />
-              শিক্ষা প্রতিষ্ঠান ব্যবস্থাপনার জন্য বাংলাদেশের সেরা
+              বাংলাদেশের স্কুল, মাদ্রাসা ও কোচিংয়ের আধুনিক ক্লাউড ERP
             </motion.p>
 
             {/* Headline */}
@@ -78,8 +87,8 @@ export default function Hero() {
               animate="show"
               className="text-base sm:text-lg text-gray-600 leading-relaxed max-w-xl mx-auto lg:mx-0"
             >
-              আপনার শিক্ষা প্রতিষ্ঠান পরিচালনা করুন সহজে — শিক্ষার্থী ভর্তি, ফি সংগ্রহ,
-              হাজিরা, ফলাফল ও রিপোর্ট, সব একটি আধুনিক ড্যাশবোর্ডে।
+              ভর্তি, মাসিক ফি ও রসিদ, হাজিরা, হোমওয়ার্ক, পরীক্ষা-ফলাফল, অভিভাবক পোর্টাল,
+              অটো SMS ও নিজস্ব স্কুল ওয়েবসাইট — সবকিছু একটি সহজ ড্যাশবোর্ডে।
             </motion.p>
 
             {/* Feature tags */}
@@ -90,10 +99,10 @@ export default function Hero() {
               animate="show"
               className="flex flex-wrap gap-2 justify-center lg:justify-start"
             >
-              {['শিক্ষার্থী ব্যবস্থাপনা', 'ফি সংগ্রহ', 'হাজিরা ট্র্যাকিং', 'রিপোর্ট জেনারেশন'].map((f) => (
+              {HERO_PILLS.map((f) => (
                 <span
                   key={f}
-                  className="text-xs font-medium text-gray-600 bg-gray-100 border border-gray-200 px-3 py-1.5 rounded-full"
+                  className="text-xs font-medium text-gray-700 bg-gray-100 border border-gray-200 px-3 py-1.5 rounded-full"
                 >
                   ✓ {f}
                 </span>
@@ -109,22 +118,22 @@ export default function Hero() {
               className="flex flex-col sm:flex-row gap-3 justify-center lg:justify-start"
             >
               <Link
-                href="/try-demo"
+                href="/register"
                 className="inline-flex items-center justify-center gap-2 px-7 py-3.5 bg-[#E8471D] text-white font-semibold rounded-full hover:bg-[#CC3D18] transition-all duration-200 shadow-lg hover:shadow-xl hover:-translate-y-0.5 group"
               >
-                ডেমো দেখুন
+                ফ্রিতে শুরু করুন
                 <ArrowRight className="w-4 h-4 group-hover:translate-x-1 transition-transform" />
               </Link>
               <Link
-                href="/register"
+                href="/try-demo"
                 className="inline-flex items-center justify-center gap-2 px-7 py-3.5 bg-[#0D1B2A] text-white font-semibold rounded-full hover:bg-[#1B3A5C] transition-all duration-200 hover:-translate-y-0.5"
               >
                 <Play className="w-4 h-4" />
-                অ্যাকাউন্ট তৈরি করুন
+                লাইভ ডেমো দেখুন
               </Link>
             </motion.div>
 
-            {/* Trust badge */}
+            {/* Honest trust note */}
             <motion.p
               custom={5}
               variants={fadeUp}
@@ -132,7 +141,7 @@ export default function Hero() {
               animate="show"
               className="text-sm text-gray-500"
             >
-              বিনামূল্যে শুরু করুন · কোনো ক্রেডিট কার্ড লাগবে না · ১৪ দিনের প্রো ট্রায়াল
+              ৫০ জন শিক্ষার্থী পর্যন্ত সম্পূর্ণ ফ্রি · কোনো ক্রেডিট কার্ড লাগবে না · বাংলা ও ইংরেজি সাপোর্ট
             </motion.p>
           </div>
 

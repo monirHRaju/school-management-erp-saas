@@ -3,15 +3,15 @@
 import { useEffect } from 'react';
 import Link from 'next/link';
 import { useAuth } from '@/context/AuthContext';
-import { Shield, CheckCircle, Quote } from 'lucide-react';
+import { Shield, CheckCircle, Sparkles } from 'lucide-react';
 
 const features = [
-  'Complete student management & profiles',
-  'Fee collection with instant receipts',
-  'Real-time attendance tracking',
-  'Income/expense financial ledger',
-  'Role-based staff access control',
-  'Analytics & exportable reports',
+  'Student profiles, class promotion & bulk CSV import',
+  'Bulk fee generation, 3-copy receipts & auto income ledger',
+  'Daily attendance, homework & automated SMS alerts',
+  'Exams, GPA grading, tabulation sheets & admit/ID cards',
+  'Dedicated Guardian Portal with multi-child switcher',
+  'Custom subdomain school website (Pro plan)',
 ];
 
 export default function AuthLayout({ children }: { children: React.ReactNode }) {
@@ -86,21 +86,15 @@ export default function AuthLayout({ children }: { children: React.ReactNode }) 
           </ul>
         </div>
 
-        {/* Bottom: Testimonial */}
+        {/* Bottom: Plan & security highlight */}
         <div className="relative bg-zinc-900/50 border border-zinc-700/40 rounded-2xl p-5">
-          <Quote className="w-5 h-5 text-indigo-400 mb-2" />
-          <p className="text-sm text-zinc-400 italic leading-relaxed">
-            &ldquo;Amar School reduced our fee collection time by 80%. The dashboard gives us a complete picture of every student and every rupee.&rdquo;
-          </p>
-          <div className="flex items-center gap-3 mt-4">
-            <div className="w-8 h-8 rounded-full bg-gradient-to-br from-indigo-500 to-violet-600 flex items-center justify-center text-white text-xs font-bold">
-              RS
-            </div>
-            <div>
-              <p className="text-xs font-semibold text-zinc-200">Rahul Sharma</p>
-              <p className="text-xs text-zinc-500">Principal, Sunrise English School</p>
-            </div>
+          <div className="flex items-center gap-2 text-indigo-400 text-xs font-semibold uppercase tracking-wider mb-2">
+            <Sparkles className="w-4 h-4" />
+            Start Free · Upgrade Anytime
           </div>
+          <p className="text-sm text-zinc-300 leading-relaxed">
+            Begin with up to 50 students completely free — no credit card required. Upgrade to Standard (৳700/mo) or Pro (৳1,200/mo) whenever your school grows.
+          </p>
         </div>
       </div>
 

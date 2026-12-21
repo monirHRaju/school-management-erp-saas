@@ -3,18 +3,16 @@
 import { useState, useEffect } from 'react';
 import Link from 'next/link';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Menu, X, GraduationCap } from 'lucide-react';
+import { Menu, X, GraduationCap, LogIn } from 'lucide-react';
 
 const NAV_LINKS = [
   { label: 'হোম', href: '#home' },
-  { label: 'কাদের জন্য', href: '#features' },
+  { label: 'ফিচারসমূহ', href: '#features' },
   { label: 'কেন আমার স্কুল', href: '#why' },
-  { label: 'সেবার বিস্তার', href: '#coverage' },
-  { label: 'রিপোর্টসমূহ', href: '#reports' },
-  { label: 'মতামত', href: '#testimonials' },
+  { label: 'প্রাইসিং', href: '#pricing' },
+  { label: 'জিজ্ঞাসা', href: '#faq' },
   { label: 'সহায়তা', href: '/help' },
   { label: 'ব্লগ', href: '/blog' },
-  { label: 'যোগাযোগ', href: '#contact' },
 ];
 
 export default function Navbar() {
@@ -55,20 +53,37 @@ export default function Navbar() {
 
           {/* Desktop nav */}
           <nav className="hidden lg:flex items-center gap-0.5">
-            {NAV_LINKS.map((link) => (
-              <a
-                key={link.href}
-                href={link.href}
-                onClick={(e) => handleAnchor(e, link.href)}
-                className="px-3 py-2 text-sm font-medium text-gray-600 hover:text-[#E8471D] rounded-lg hover:bg-orange-50 transition-all duration-150 whitespace-nowrap"
-              >
-                {link.label}
-              </a>
-            ))}
+            {NAV_LINKS.map((link) =>
+              link.href.startsWith('#') ? (
+                <a
+                  key={link.href}
+                  href={link.href}
+                  onClick={(e) => handleAnchor(e, link.href)}
+                  className="px-3 py-2 text-sm font-medium text-gray-600 hover:text-[#E8471D] rounded-lg hover:bg-orange-50 transition-all duration-150 whitespace-nowrap"
+                >
+                  {link.label}
+                </a>
+              ) : (
+                <Link
+                  key={link.href}
+                  href={link.href}
+                  className="px-3 py-2 text-sm font-medium text-gray-600 hover:text-[#E8471D] rounded-lg hover:bg-orange-50 transition-all duration-150 whitespace-nowrap"
+                >
+                  {link.label}
+                </Link>
+              )
+            )}
           </nav>
 
-          {/* Desktop CTA */}
-          <div className="hidden lg:flex items-center gap-3">
+          {/* Desktop CTAs */}
+          <div className="hidden lg:flex items-center gap-2.5">
+            <Link
+              href="/login"
+              className="inline-flex items-center gap-1.5 px-4 py-2 text-sm font-semibold text-[#0D1B2A] hover:text-[#E8471D] rounded-full hover:bg-orange-50 transition-all whitespace-nowrap"
+            >
+              <LogIn className="w-4 h-4" />
+              লগইন
+            </Link>
             <Link
               href="/try-demo"
               className="px-5 py-2.5 text-sm font-semibold text-white bg-[#E8471D] rounded-full hover:bg-[#CC3D18] transition-all duration-200 shadow-md hover:shadow-lg hover:-translate-y-0.5 whitespace-nowrap"
@@ -99,17 +114,35 @@ export default function Navbar() {
             className="lg:hidden bg-white border-t border-gray-100 overflow-hidden shadow-lg"
           >
             <div className="px-4 py-4 space-y-1 font-bengali">
-              {NAV_LINKS.map((link) => (
-                <a
-                  key={link.href}
-                  href={link.href}
-                  onClick={(e) => handleAnchor(e, link.href)}
-                  className="block px-4 py-3 text-sm font-medium text-gray-700 hover:text-[#E8471D] hover:bg-orange-50 rounded-lg transition-all"
+              {NAV_LINKS.map((link) =>
+                link.href.startsWith('#') ? (
+                  <a
+                    key={link.href}
+                    href={link.href}
+                    onClick={(e) => handleAnchor(e, link.href)}
+                    className="block px-4 py-3 text-sm font-medium text-gray-700 hover:text-[#E8471D] hover:bg-orange-50 rounded-lg transition-all"
+                  >
+                    {link.label}
+                  </a>
+                ) : (
+                  <Link
+                    key={link.href}
+                    href={link.href}
+                    onClick={() => setOpen(false)}
+                    className="block px-4 py-3 text-sm font-medium text-gray-700 hover:text-[#E8471D] hover:bg-orange-50 rounded-lg transition-all"
+                  >
+                    {link.label}
+                  </Link>
+                )
+              )}
+              <div className="pt-3 border-t border-gray-100 grid grid-cols-2 gap-2">
+                <Link
+                  href="/login"
+                  onClick={() => setOpen(false)}
+                  className="block px-4 py-3 text-sm font-semibold text-center text-[#0D1B2A] border border-gray-200 rounded-full hover:bg-gray-50 transition-all"
                 >
-                  {link.label}
-                </a>
-              ))}
-              <div className="pt-3 border-t border-gray-100">
+                  লগইন
+                </Link>
                 <Link
                   href="/try-demo"
                   onClick={() => setOpen(false)}
